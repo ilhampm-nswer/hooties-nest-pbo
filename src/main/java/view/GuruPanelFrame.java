@@ -21,7 +21,7 @@ public class GuruPanelFrame extends JFrame {
 
         // Header menampilkan hasil Polimorfisme dari abstract class Pengguna
         Pengguna p = guruAktif;
-        JLabel lblHeader = new JLabel("  " + p.getInfoProfil());
+        JLabel lblHeader = new JLabel("  " + p.getRingkasanProfil());
         lblHeader.setFont(new Font("Segoe UI", Font.BOLD, 16));
         lblHeader.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
         add(lblHeader, BorderLayout.NORTH);

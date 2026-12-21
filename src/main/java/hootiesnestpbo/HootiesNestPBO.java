@@ -18,8 +18,8 @@ public class HootiesNestPBO {
         }
 
         // 3. Inisialisasi database SQLite & data awal (method dari Anggota 2)
+// Sesudah:
         KoneksiDB.initDatabase();
-
         // 4. Jalankan GUI pada Event Dispatch Thread (Thread-Safe Swing)
         SwingUtilities.invokeLater(() -> {
             MainFrame mainFrame = new MainFrame();

@@ -83,7 +83,7 @@ public class MainFrame extends JFrame {
     private void tampilkanInfoPengguna(Pengguna p) {
         if (p != null) {
             // Memanggil abstract method yang di-override di Guru / Siswa
-            lblInfoProfil.setText("Profil: " + p.getInfoProfil());
+            lblInfoProfil.setText("Profil: " + p.getRingkasanProfil());
         }
     }
 

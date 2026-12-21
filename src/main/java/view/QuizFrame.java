@@ -64,7 +64,6 @@ public class QuizFrame extends JFrame {
     private void periksaJawaban(String jawabanDipilih) {
         Soal s = daftarSoal.get(indexSoal);
         boolean benar = jawabanDipilih.equals(s.getKunciJawaban());
-
         if (benar) {
             JOptionPane.showMessageDialog(this, "Benar! Kamu dapat +1 ⭐", "Hebat!", JOptionPane.INFORMATION_MESSAGE);
             // TODO: Tambah bintang ke DB via SiswaDAO & catat ke riwayat_belajar
