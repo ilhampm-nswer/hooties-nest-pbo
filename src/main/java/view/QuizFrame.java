@@ -7,6 +7,7 @@ import model.Siswa;
 import model.Soal;
 
 import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.util.List;
 
@@ -21,33 +22,68 @@ public class QuizFrame extends JFrame {
     private final SiswaDAO siswaDAO = new SiswaDAO();
     private final RekapDAO rekapDAO = new RekapDAO();
 
+    private JLabel lblProgress;
     private JLabel lblPertanyaan;
-    private JButton[] btnOpsi = new JButton[4];
+    private final JButton[] btnOpsi = new JButton[4];
+    private final String[] kodeOpsi = {"A", "B", "C", "D"};
+    private final Color[] warnaOpsi = {
+            new Color(225, 242, 255),
+            new Color(255, 243, 215),
+            new Color(230, 248, 232),
+            new Color(243, 232, 255)
+    };
 
     public QuizFrame(MainFrame parent, Siswa siswaAktif, int idMateri, String judulMateri) {
         this.parent = parent;
         this.siswaAktif = siswaAktif;
         this.idMateri = idMateri;
-        this.daftarSoal = soalDAO.getByMateri(idMateri); // sesuaikan nama method jika perlu
+        this.daftarSoal = soalDAO.getByMateri(idMateri);
 
         setTitle("Kuis: " + judulMateri + " — " + siswaAktif.getNama());
-        setSize(680, 440);
+        setSize(700, 440);
+        setResizable(false);
         setLocationRelativeTo(parent);
-        setLayout(new BorderLayout(15, 15));
+        setLayout(new BorderLayout());
+        getContentPane().setBackground(Color.WHITE);
+
+        // Header pertanyaan
+        JPanel header = new JPanel(new BorderLayout(0, 8));
+        header.setBackground(new Color(245, 248, 252));
+        header.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(220, 228, 236)),
+                new EmptyBorder(18, 24, 18, 24)
+        ));
+
+        lblProgress = new JLabel("Soal 1", SwingConstants.CENTER);
+        lblProgress.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        lblProgress.setForeground(new Color(45, 110, 175));
 
         lblPertanyaan = new JLabel("Memuat soal...", SwingConstants.CENTER);
-        lblPertanyaan.setFont(new Font("Segoe UI", Font.BOLD, 18));
-        lblPertanyaan.setBorder(BorderFactory.createEmptyBorder(20, 20, 10, 20));
-        add(lblPertanyaan, BorderLayout.NORTH);
+        lblPertanyaan.setFont(new Font("Segoe UI", Font.BOLD, 19));
+        lblPertanyaan.setForeground(new Color(30, 45, 65));
 
-        JPanel panelOpsi = new JPanel(new GridLayout(2, 2, 12, 12));
-        panelOpsi.setBorder(BorderFactory.createEmptyBorder(10, 20, 20, 20));
+        header.add(lblProgress, BorderLayout.NORTH);
+        header.add(lblPertanyaan, BorderLayout.CENTER);
+        add(header, BorderLayout.NORTH);
+
+        // Grid 2x2 opsi jawaban A, B, C, D
+        JPanel panelOpsi = new JPanel(new GridLayout(2, 2, 16, 16));
+        panelOpsi.setBackground(Color.WHITE);
+        panelOpsi.setBorder(new EmptyBorder(24, 28, 28, 28));
 
         for (int i = 0; i < 4; i++) {
             final int opsiIndex = i;
             btnOpsi[i] = new JButton("-");
-            btnOpsi[i].setFont(new Font("Segoe UI", Font.PLAIN, 15));
-            btnOpsi[i].addActionListener(e -> periksaJawaban(btnOpsi[opsiIndex].getText()));
+            btnOpsi[i].setFont(new Font("Segoe UI", Font.BOLD, 16));
+            btnOpsi[i].setBackground(warnaOpsi[i]);
+            btnOpsi[i].setForeground(new Color(40, 50, 65));
+            btnOpsi[i].setFocusPainted(false);
+            btnOpsi[i].setCursor(new Cursor(Cursor.HAND_CURSOR));
+            btnOpsi[i].setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(new Color(190, 205, 220), 1),
+                    new EmptyBorder(12, 14, 12, 14)
+            ));
+            btnOpsi[i].addActionListener(e -> periksaJawaban(btnOpsi[opsiIndex].getActionCommand()));
             panelOpsi.add(btnOpsi[i]);
         }
         add(panelOpsi, BorderLayout.CENTER);
@@ -66,20 +102,22 @@ public class QuizFrame extends JFrame {
             dispose();
             return;
         }
+
         Soal s = daftarSoal.get(indexSoal);
-        lblPertanyaan.setText("<html><center>(" + (indexSoal + 1) + "/" + daftarSoal.size() + ") "
-                + s.getPertanyaan() + "</center></html>");
-        btnOpsi[0].setText(s.getPilihanA());
-        btnOpsi[1].setText(s.getPilihanB());
-        btnOpsi[2].setText(s.getPilihanC());
-        btnOpsi[3].setText(s.getPilihanD());
+        lblProgress.setText("Pertanyaan " + (indexSoal + 1) + " dari " + daftarSoal.size());
+        lblPertanyaan.setText("<html><center>" + s.getPertanyaan() + "</center></html>");
+
+        String[] pilihan = {s.getPilihanA(), s.getPilihanB(), s.getPilihanC(), s.getPilihanD()};
+        for (int i = 0; i < 4; i++) {
+            btnOpsi[i].setText(kodeOpsi[i] + ".  " + pilihan[i]);
+            btnOpsi[i].setActionCommand(pilihan[i]);
+        }
     }
 
     private void periksaJawaban(String jawabanDipilih) {
         Soal s = daftarSoal.get(indexSoal);
         boolean benar = jawabanDipilih.equals(s.getJawabanBenar());
 
-        // Catat riwayat pengerjaan (benar maupun salah agar status SELESAI terdeteksi)
         rekapDAO.simpanRiwayat(siswaAktif.getId(), idMateri, s.getId(), jawabanDipilih, benar);
 
         if (benar) {
