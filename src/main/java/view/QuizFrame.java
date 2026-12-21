@@ -37,7 +37,11 @@ public class QuizFrame extends JFrame {
         this.parent = parent;
         this.siswaAktif = siswaAktif;
         this.idMateri = idMateri;
+<<<<<<< HEAD
         this.daftarSoal = soalDAO.getByMateri(idMateri);
+=======
+        this.daftarSoal = soalDAO.ambilByIdMateri(idMateri);
+>>>>>>> f5fbb921b37ddcb85c7749c0ddef36cbd4ff5783
 
         setTitle("Kuis: " + judulMateri + " — " + siswaAktif.getNama());
         setSize(700, 440);
@@ -114,17 +118,23 @@ public class QuizFrame extends JFrame {
         }
     }
 
-    private void periksaJawaban(String jawabanDipilih) {
+   private void periksaJawaban(String jawabanDipilih) {
         Soal s = daftarSoal.get(indexSoal);
         boolean benar = jawabanDipilih.equals(s.getJawabanBenar());
+        int poin = s.getBobotBintang() > 0 ? s.getBobotBintang() : 1;
+        int skorDidapat = benar ? poin : 0;
 
+<<<<<<< HEAD
         rekapDAO.simpanRiwayat(siswaAktif.getId(), idMateri, s.getId(), jawabanDipilih, benar);
+=======
+        // Catat riwayat pengerjaan (benar maupun salah agar status SELESAI terdeteksi)
+        rekapDAO.simpanRiwayat(siswaAktif.getId(), idMateri, siswaAktif.getKelompok(), s.getIdSoal(), skorDidapat);
+>>>>>>> f5fbb921b37ddcb85c7749c0ddef36cbd4ff5783
 
         if (benar) {
-            int bintangBaru = siswaAktif.getTotalBintang() + 1;
-            siswaAktif.setTotalBintang(bintangBaru);
-            siswaDAO.updateBintang(siswaAktif.getId(), bintangBaru);
-            JOptionPane.showMessageDialog(this, "Benar! Kamu dapat +1 ⭐", "Hebat!", JOptionPane.INFORMATION_MESSAGE);
+            siswaAktif.setTotalBintang(siswaAktif.getTotalBintang() + poin);
+            siswaDAO.tambahBintang(siswaAktif.getKelompok(), siswaAktif.getId(), poin);
+            JOptionPane.showMessageDialog(this, "Benar! Kamu dapat +" + poin + " ⭐", "Hebat!", JOptionPane.INFORMATION_MESSAGE);
         } else {
             JOptionPane.showMessageDialog(this,
                     "Belum tepat. Jawaban yang benar: " + s.getJawabanBenar(),
