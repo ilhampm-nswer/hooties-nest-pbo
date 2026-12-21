@@ -1,0 +1,363 @@
+package view;
+
+import dao.GuruDAO;
+import dao.MateriDAO;
+import dao.RekapDAO;
+import dao.SiswaDAO;
+import dao.SoalDAO;
+import java.awt.*;
+import java.text.SimpleDateFormat;
+import java.util.List;
+import java.util.Set;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.border.LineBorder;
+import model.Guru;
+import model.MateriSoal;
+import model.Pengguna;
+import model.Siswa;
+import model.Soal;
+
+/**
+ * INHERITANCE (Pewarisan):
+ * MainFrame mewarisi sifat dan komponen jendela dari kelas induk JFrame (Swing).
+ */
+public class MainFrame extends JFrame {
+    // ENCAPSULATION (Enkapsulasi): Atribut disembunyikan dengan access modifier 'private'
+    // COMPOSITON / DEPENDENCY: Menghubungkan layer View dengan layer DAO
+    private final GuruDAO guruDAO = new GuruDAO();
+    private final SiswaDAO siswaDAO = new SiswaDAO();
+    private final MateriDAO materiDAO = new MateriDAO();
+    private final SoalDAO soalDAO = new SoalDAO();
+    private final RekapDAO rekapDAO = new RekapDAO();
+
+    private JComboBox<String> cbKelompok;
+    private JComboBox<Guru> cbGuru;
+    private JComboBox<Siswa> cbSiswa;
+    private JLabel lblBintang, lblInfoPolimorfisme;
+    private JPanel panelKategori;
+
+    /**
+     * CONSTRUCTOR (Konstruktor Default):
+     * Dijalankan otomatis saat objek 'new MainFrame()' dibuat.
+     * Berfungsi menginisialisasi properti jendela dan komponen GUI.
+     */
+    public MainFrame() {
+        setTitle("Hootie's Nest — Belajar & Bermain Ceria (PAUD - TK A - TK B)");
+        setSize(980, 640);
+        setLocationRelativeTo(null);
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setLayout(new BorderLayout(0, 0));
+
+        // --- HEADER ---
+        JPanel header = new JPanel(new BorderLayout(12, 8));
+        header.setBackground(new Color(88, 139, 150));
+        header.setBorder(new EmptyBorder(12, 18, 12, 18));
+
+        JLabel lblBrand = new JLabel("🦉 Hootie's Nest");
+        lblBrand.setFont(new Font("SansSerif", Font.BOLD, 20));
+        lblBrand.setForeground(Color.WHITE);
+        header.add(lblBrand, BorderLayout.WEST);
+
+        JPanel filterPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        filterPanel.setOpaque(false);
+
+        JLabel lKel = new JLabel("Kelompok:");
+        lKel.setForeground(Color.WHITE);
+        cbKelompok = new JComboBox<>(new String[]{"PAUD", "TK A", "TK B"});
+        // EVENT HANDLING (Lambda Expression): Merespons perubahan pilihan kelompok
+        cbKelompok.addActionListener(e -> muatDaftarGuruDanSiswa());
+
+        JLabel lGuru = new JLabel("Wali Kelas:");
+        lGuru.setForeground(Color.WHITE);
+        cbGuru = new JComboBox<>();
+        cbGuru.setPreferredSize(new Dimension(170, 26));
+        cbGuru.addActionListener(e -> muatSiswaDanMateriByGuru());
+
+        JLabel lAnak = new JLabel("Anak:");
+        lAnak.setForeground(Color.WHITE);
+        cbSiswa = new JComboBox<>();
+        cbSiswa.setPreferredSize(new Dimension(140, 26));
+        cbSiswa.addActionListener(e -> {
+            updateTampilanBintang();
+            muatKartuKategori();
+        });
+
+        lblBintang = new JLabel("⭐ 0");
+        lblBintang.setFont(new Font("SansSerif", Font.BOLD, 14));
+        lblBintang.setForeground(new Color(255, 224, 130));
+
+        JButton btnModeGuru = new JButton("🔐 Mode Guru");
+        btnModeGuru.setBackground(new Color(242, 166, 73));
+        btnModeGuru.setForeground(new Color(45, 45, 45));
+        btnModeGuru.setFont(new Font("SansSerif", Font.BOLD, 12));
+        btnModeGuru.setFocusPainted(false);
+        btnModeGuru.addActionListener(e -> bukaDialogLoginGuru());
+
+        filterPanel.add(lKel);
+        filterPanel.add(cbKelompok);
+        filterPanel.add(lGuru);
+        filterPanel.add(cbGuru);
+        filterPanel.add(lAnak);
+        filterPanel.add(cbSiswa);
+        filterPanel.add(lblBintang);
+        filterPanel.add(btnModeGuru);
+
+        header.add(filterPanel, BorderLayout.CENTER);
+        add(header, BorderLayout.NORTH);
+
+        // --- BODY KATEGORI ---
+        panelKategori = new JPanel(new GridLayout(1, 3, 16, 16));
+        panelKategori.setBackground(new Color(244, 247, 248));
+        panelKategori.setBorder(new EmptyBorder(18, 18, 18, 18));
+        add(panelKategori, BorderLayout.CENTER);
+
+        // --- FOOTER (Menampilkan hasil Polimorfisme) ---
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setBackground(new Color(232, 238, 240));
+        footer.setBorder(new EmptyBorder(8, 18, 8, 18));
+
+        lblInfoPolimorfisme = new JLabel("Pilih Kelompok Usia & Wali Kelas, lalu klik kotak materi TERBUKA untuk belajar!");
+        lblInfoPolimorfisme.setFont(new Font("SansSerif", Font.ITALIC, 12));
+        lblInfoPolimorfisme.setForeground(new Color(60, 80, 88));
+        footer.add(lblInfoPolimorfisme, BorderLayout.CENTER);
+        add(footer, BorderLayout.SOUTH);
+
+        muatDaftarGuruDanSiswa();
+    }
+
+    // METHOD (Helper Private): Mengembalikan daftar kategori sesuai kelompok usia
+    private String[] getKategoriByKelompok(String kelompok) {
+        return switch (kelompok) {
+            case "PAUD" -> new String[]{"Warna & Bentuk", "Angka Dasar", "Hewan & Suara"};
+            case "TK A" -> new String[]{"Berhitung Dasar", "Huruf & Kata", "Bentuk & Pola"};
+            case "TK B" -> new String[]{"Numerasi Bertahap", "Literasi & Cerita", "Logika & Sebab-Akibat"};
+            default -> new String[]{"Warna & Bentuk", "Angka Dasar", "Hewan & Suara"};
+        };
+    }
+
+    private String getDeskripsiKategori(String kat) {
+        return switch (kat) {
+            case "Warna & Bentuk" -> "Mengenal warna dasar dan bentuk sederhana";
+            case "Angka Dasar" -> "Berhitung ceria angka 1 sampai 5";
+            case "Hewan & Suara" -> "Menebak nama dan suara hewan";
+            case "Berhitung Dasar" -> "Penjumlahan dan pengurangan sederhana";
+            case "Huruf & Kata" -> "Mengenal huruf vokal, konsonan, dan suku kata";
+            case "Bentuk & Pola" -> "Melanjutkan urutan pola warna dan bentuk";
+            case "Numerasi Bertahap" -> "Operasi hitung bertahap dan perbandingan angka";
+            case "Literasi & Cerita" -> "Memahami bacaan pendek dan pesan cerita";
+            case "Logika & Sebab-Akibat" -> "Melatih penalaran sederhana sehari-hari";
+            default -> "Latihan seru sesuai kelompok usia";
+        };
+    }
+
+    public void muatDaftarGuruDanSiswa() {
+        String kelompok = (String) cbKelompok.getSelectedItem();
+        cbGuru.removeAllItems();
+        List<Guru> daftarGuru = guruDAO.ambilByKelompok(kelompok);
+        for (Guru g : daftarGuru) {
+            cbGuru.addItem(g);
+        }
+        muatSiswaDanMateriByGuru();
+    }
+
+    public void muatSiswaDanMateriByGuru() {
+        cbSiswa.removeAllItems();
+        Guru guruAktif = (Guru) cbGuru.getSelectedItem();
+        String kelompok = (String) cbKelompok.getSelectedItem();
+        if (guruAktif != null) {
+            List<Siswa> daftarSiswa = siswaDAO.ambilByKelompokDanGuru(kelompok, guruAktif.getId());
+            for (Siswa s : daftarSiswa) {
+                cbSiswa.addItem(s);
+            }
+        }
+        updateTampilanBintang();
+        muatKartuKategori();
+    }
+
+    public void muatDataBerdasarkanJenjang() {
+        muatSiswaDanMateriByGuru();
+    }
+
+    /**
+     * POLYMORPHISM (Polimorfisme & Abstraksi):
+     * Referensi bertipe Abstract Class 'Pengguna' dapat menampung objek 'Siswa' maupun 'Guru'.
+     * Saat memanggil p.getInfoPeran(), Java mengeksekusi implementasi spesifik sesuai objek aslinya.
+     */
+    public void updateTampilanBintang() {
+        Siswa siswaAktif = (Siswa) cbSiswa.getSelectedItem();
+        Guru guruAktif = (Guru) cbGuru.getSelectedItem();
+        if (siswaAktif != null) {
+            lblBintang.setText("⭐ " + siswaAktif.getTotalBintang());
+            Pengguna p = siswaAktif; // Polymorphic reference
+            lblInfoPolimorfisme.setText("Aktif: " + p.getInfoPeran() + (guruAktif != null ? "  |  " + guruAktif.getInfoPeran() : ""));
+        } else {
+            lblBintang.setText("⭐ 0");
+            if (guruAktif != null) {
+                Pengguna p = guruAktif; // Polymorphic reference
+                lblInfoPolimorfisme.setText("Wali Kelas: " + p.getInfoPeran() + " (Belum ada siswa terdaftar)");
+            } else {
+                lblInfoPolimorfisme.setText("Pilih Kelompok Usia & Wali Kelas, lalu klik kotak materi TERBUKA untuk belajar!");
+            }
+        }
+    }
+
+    private void muatKartuKategori() {
+        panelKategori.removeAll();
+        String kelompok = (String) cbKelompok.getSelectedItem();
+        Guru guruAktif = (Guru) cbGuru.getSelectedItem();
+        Siswa siswaAktif = (Siswa) cbSiswa.getSelectedItem();
+
+        Set<Integer> idSoalSelesai = (siswaAktif != null)
+                ? rekapDAO.ambilIdSoalSudahDikerjakan(kelompok, siswaAktif.getId())
+                : Set.of();
+
+        SimpleDateFormat sdf = new SimpleDateFormat("dd MMM, HH:mm");
+
+        for (String kat : getKategoriByKelompok(kelompok)) {
+            JPanel card = new JPanel(new BorderLayout(8, 10));
+            card.setBackground(Color.WHITE);
+            card.setBorder(BorderFactory.createCompoundBorder(
+                    new LineBorder(new Color(180, 200, 208), 1, true),
+                    new EmptyBorder(14, 14, 14, 14)
+            ));
+
+            JPanel topKat = new JPanel(new GridLayout(2, 1, 2, 2));
+            topKat.setOpaque(false);
+            JLabel lblKat = new JLabel(kat, SwingConstants.CENTER);
+            lblKat.setFont(new Font("SansSerif", Font.BOLD, 16));
+            lblKat.setForeground(new Color(38, 60, 70));
+            JLabel lblDesc = new JLabel("<html><center>" + getDeskripsiKategori(kat) + "</center></html>", SwingConstants.CENTER);
+            lblDesc.setFont(new Font("SansSerif", Font.PLAIN, 11));
+            lblDesc.setForeground(new Color(110, 125, 130));
+            topKat.add(lblKat);
+            topKat.add(lblDesc);
+            card.add(topKat, BorderLayout.NORTH);
+
+            JPanel listMateriPanel = new JPanel();
+            listMateriPanel.setLayout(new BoxLayout(listMateriPanel, BoxLayout.Y_AXIS));
+            listMateriPanel.setBackground(Color.WHITE);
+
+            if (guruAktif != null) {
+                List<MateriSoal> daftarMateri = materiDAO.ambilByGuruKelompokDanKategori(guruAktif.getId(), kelompok, kat);
+                if (daftarMateri.isEmpty()) {
+                    JLabel lblKosong = new JLabel("Belum ada materi.");
+                    lblKosong.setForeground(Color.GRAY);
+                    lblKosong.setAlignmentX(Component.CENTER_ALIGNMENT);
+                    listMateriPanel.add(Box.createVerticalStrut(20));
+                    listMateriPanel.add(lblKosong);
+                } else {
+                    for (MateriSoal m : daftarMateri) {
+                        List<Soal> soalList = soalDAO.ambilByMateri(m.getIdMateri());
+                        boolean semuaSelesai = !soalList.isEmpty() && soalList.stream().allMatch(s -> idSoalSelesai.contains(s.getIdSoal()));
+                        boolean terkunci = m.isTerkunci();
+
+                        JPanel box = new JPanel(new BorderLayout(4, 4));
+                        box.setMaximumSize(new Dimension(Integer.MAX_VALUE, 76));
+                        box.setBorder(BorderFactory.createCompoundBorder(
+                                new LineBorder(terkunci ? new Color(211, 130, 130) : (semuaSelesai ? new Color(110, 175, 135) : new Color(90, 155, 165)), 1, true),
+                                new EmptyBorder(8, 10, 8, 10)
+                        ));
+
+                        if (terkunci) {
+                            box.setBackground(new Color(252, 232, 232));
+                        } else if (semuaSelesai) {
+                            box.setBackground(new Color(224, 245, 231));
+                        } else {
+                            box.setBackground(new Color(230, 244, 247));
+                            box.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                        }
+
+                        JLabel lblJudul = new JLabel("📦 " + m.getJudulMateri());
+                        lblJudul.setFont(new Font("SansSerif", Font.BOLD, 12));
+
+                        String waktuStr = m.getBatasWaktu() != null ? " • ⏰ " + sdf.format(m.getBatasWaktu()) : "";
+                        String statusTeks;
+                        if (terkunci) {
+                            statusTeks = "🔒 TERKUNCI" + waktuStr;
+                        } else if (semuaSelesai) {
+                            statusTeks = "✅ SUDAH SELESAI (" + soalList.size() + " soal)";
+                        } else {
+                            statusTeks = "🟢 TERBUKA (" + soalList.size() + " soal)" + waktuStr;
+                        }
+
+                        JLabel lblStatus = new JLabel(statusTeks);
+                        lblStatus.setFont(new Font("SansSerif", Font.PLAIN, 11));
+                        lblStatus.setForeground(terkunci ? new Color(165, 50, 50) : new Color(40, 95, 70));
+
+                        box.add(lblJudul, BorderLayout.NORTH);
+                        box.add(lblStatus, BorderLayout.SOUTH);
+
+                        // ANONYMOUS INNER CLASS & METHOD OVERRIDING: Override method mouseClicked()
+                        box.addMouseListener(new java.awt.event.MouseAdapter() {
+                            @Override
+                            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                                bukaMateri(m, soalList, terkunci, semuaSelesai);
+                            }
+                        });
+
+                        listMateriPanel.add(box);
+                        listMateriPanel.add(Box.createVerticalStrut(8));
+                    }
+                }
+            }
+
+            JScrollPane scroll = new JScrollPane(listMateriPanel);
+            scroll.setBorder(BorderFactory.createTitledBorder("Daftar Kotak Materi"));
+            scroll.getViewport().setBackground(Color.WHITE);
+            card.add(scroll, BorderLayout.CENTER);
+            panelKategori.add(card);
+        }
+
+        panelKategori.revalidate();
+        panelKategori.repaint();
+    }
+
+    private void bukaMateri(MateriSoal m, List<Soal> soalList, boolean terkunci, boolean semuaSelesai) {
+        Siswa siswaAktif = (Siswa) cbSiswa.getSelectedItem();
+        if (siswaAktif == null) {
+            JOptionPane.showMessageDialog(this, "Pilih atau tambahkan data Anak terlebih dahulu!", "Info", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        if (terkunci) {
+            JOptionPane.showMessageDialog(this, "Kotak materi \"" + m.getJudulMateri() + "\" sedang TERKUNCI atau telah melewati batas waktu.", "Materi Terkunci", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        if (semuaSelesai) {
+            JOptionPane.showMessageDialog(this, "Hebat! " + siswaAktif.getNama() + " sudah menyelesaikan materi ini.\nMinta Wali Kelas untuk mengizinkan pengerjaan ulang jika ingin mengulang.", "Sudah Selesai", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (soalList.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Belum ada butir soal di dalam kotak materi ini.", "Soal Kosong", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        // INSTANSIASI OBJEK: Membuka jendela QuizFrame dengan mengirim parameter melalui konstruktor
+        QuizFrame qf = new QuizFrame(this, siswaAktif, m.getJudulMateri(), m.getKategori(), soalList);
+        qf.setVisible(true);
+    }
+
+    private void bukaDialogLoginGuru() {
+        JTextField txtUser = new JTextField();
+        JPasswordField txtPass = new JPasswordField();
+        Object[] form = {
+            "Username Wali Kelas:", txtUser,
+            "Password:", txtPass
+        };
+        int res = JOptionPane.showConfirmDialog(this, form, "Login Wali Kelas", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (res == JOptionPane.OK_OPTION) {
+            String u = txtUser.getText().trim();
+            String p = new String(txtPass.getPassword()).trim();
+            if (u.isEmpty() || p.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Username dan password tidak boleh kosong!", "Validasi", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            Guru g = guruDAO.login(u, p);
+            if (g != null) {
+                GuruPanelFrame gp = new GuruPanelFrame(this, g);
+                gp.setVisible(true);
+            } else {
+                JOptionPane.showMessageDialog(this, "Username atau password salah!", "Login Gagal", JOptionPane.ERROR_MESSAGE);
+            }
+        }
+    }
+}

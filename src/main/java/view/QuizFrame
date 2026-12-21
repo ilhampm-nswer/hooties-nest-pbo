@@ -1,0 +1,148 @@
+package view;
+
+import dao.RekapDAO;
+import dao.SiswaDAO;
+import java.awt.*;
+import java.util.List;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import model.Siswa;
+import model.Soal;
+
+/**
+ * INHERITANCE (Pewarisan):
+ * QuizFrame mewarisi fungsionalitas jendela dari kelas JFrame.
+ */
+public class QuizFrame extends JFrame {
+    // ENCAPSULATION (Enkapsulasi): Semua atribut internal dijaga dengan 'private'
+    private final MainFrame mainFrame;
+    private final Siswa siswa;
+    private final String judulMateri;
+    private final String kategori;
+    private final List<Soal> daftarSoal;
+    private final SiswaDAO siswaDAO = new SiswaDAO();
+    private final RekapDAO rekapDAO = new RekapDAO();
+
+    private int indexSoal = 0;
+    private int bintangSesiIni = 0;
+
+    private JLabel lblProgress, lblPertanyaan;
+    private final JButton[] btnPilihan = new JButton[4];
+
+    /**
+     * CONSTRUCTOR BERPARAMETER:
+     * Menerima konteks sesi kuis (referensi MainFrame, objek Siswa, judul materi,
+     * kategori, dan daftar objek Soal) saat jendela diinstansiasi.
+     */
+    public QuizFrame(MainFrame mainFrame, Siswa siswa, String judulMateri, String kategori, List<Soal> daftarSoal) {
+        this.mainFrame = mainFrame;
+        this.siswa = siswa;
+        this.judulMateri = judulMateri;
+        this.kategori = kategori;
+        this.daftarSoal = daftarSoal;
+
+        setTitle("Kuis: " + judulMateri + " — " + siswa.getNama());
+        setSize(760, 500);
+        setLocationRelativeTo(mainFrame);
+        setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        setLayout(new BorderLayout(12, 12));
+
+        JPanel topPanel = new JPanel(new BorderLayout());
+        topPanel.setBackground(new Color(88, 139, 150));
+        topPanel.setBorder(new EmptyBorder(12, 18, 12, 18));
+
+        // Memanggil method hasil override getInfoPeran() dari objek Siswa
+        JLabel lblInfo = new JLabel("📦 " + judulMateri + "  |  " + siswa.getInfoPeran());
+        lblInfo.setFont(new Font("SansSerif", Font.BOLD, 14));
+        lblInfo.setForeground(Color.WHITE);
+
+        lblProgress = new JLabel("Soal 1 dari " + daftarSoal.size());
+        lblProgress.setFont(new Font("SansSerif", Font.BOLD, 13));
+        lblProgress.setForeground(new Color(255, 224, 130));
+
+        topPanel.add(lblInfo, BorderLayout.WEST);
+        topPanel.add(lblProgress, BorderLayout.EAST);
+        add(topPanel, BorderLayout.NORTH);
+
+        JPanel centerPanel = new JPanel(new BorderLayout(12, 16));
+        centerPanel.setBorder(new EmptyBorder(20, 24, 20, 24));
+        centerPanel.setBackground(new Color(248, 250, 251));
+
+        lblPertanyaan = new JLabel("", SwingConstants.CENTER);
+        lblPertanyaan.setFont(new Font("SansSerif", Font.BOLD, 20));
+        lblPertanyaan.setForeground(new Color(38, 50, 56));
+        centerPanel.add(lblPertanyaan, BorderLayout.NORTH);
+
+        JPanel gridJawaban = new JPanel(new GridLayout(2, 2, 14, 14));
+        gridJawaban.setOpaque(false);
+        Color[] warnaTombol = {
+            new Color(255, 236, 179),
+            new Color(187, 222, 251),
+            new Color(200, 230, 201),
+            new Color(248, 187, 208)
+        };
+
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            btnPilihan[i] = new JButton();
+            btnPilihan[i].setFont(new Font("SansSerif", Font.BOLD, 16));
+            btnPilihan[i].setBackground(warnaTombol[i]);
+            btnPilihan[i].setFocusPainted(false);
+            // EVENT HANDLING: Memeriksa jawaban saat tombol opsi ditekan
+            btnPilihan[i].addActionListener(e -> periksaJawaban(btnPilihan[idx].getText()));
+            gridJawaban.add(btnPilihan[i]);
+        }
+
+        centerPanel.add(gridJawaban, BorderLayout.CENTER);
+        add(centerPanel, BorderLayout.CENTER);
+
+        tampilkanSoal();
+    }
+
+    private void tampilkanSoal() {
+        if (indexSoal >= daftarSoal.size()) {
+            selesaiKuis();
+            return;
+        }
+        Soal s = daftarSoal.get(indexSoal);
+        lblProgress.setText("Soal " + (indexSoal + 1) + " dari " + daftarSoal.size());
+        lblPertanyaan.setText("<html><center>" + s.getPertanyaan() + "</center></html>");
+        btnPilihan[0].setText(s.getPilihanA());
+        btnPilihan[1].setText(s.getPilihanB());
+        btnPilihan[2].setText(s.getPilihanC());
+        btnPilihan[3].setText(s.getPilihanD());
+    }
+
+    private void periksaJawaban(String jawabanDipilih) {
+        Soal s = daftarSoal.get(indexSoal);
+        boolean benar = jawabanDipilih.trim().equalsIgnoreCase(s.getJawabanBenar().trim());
+        int poin = benar ? s.getBobotBintang() : 0;
+
+        if (benar) {
+            bintangSesiIni += poin;
+            siswaDAO.tambahBintang(siswa.getKelompok(), siswa.getId(), poin);
+            siswa.setTotalBintang(siswa.getTotalBintang() + poin);
+            JOptionPane.showMessageDialog(this, "🌟 Hebat! Jawabanmu Benar! (+" + poin + " ⭐)", "Benar!", JOptionPane.INFORMATION_MESSAGE);
+        } else {
+            JOptionPane.showMessageDialog(this, "💡 Hampir tepat! Jawaban yang benar adalah: " + s.getJawabanBenar(), "Coba Lagi", JOptionPane.WARNING_MESSAGE);
+        }
+
+        rekapDAO.simpanRiwayat(siswa.getId(), s.getIdMateri(), siswa.getKelompok(), s.getIdSoal(), poin);
+
+        indexSoal++;
+        tampilkanSoal();
+    }
+
+    private void selesaiKuis() {
+        mainFrame.updateTampilanBintang();
+        mainFrame.muatDataBerdasarkanJenjang();
+        JOptionPane.showMessageDialog(
+            this,
+            "🎉 Selamat, " + siswa.getNama() + "!\nKamu telah menyelesaikan materi \"" + judulMateri + "\".\n" +
+            "Bintang didapat pada sesi ini: +" + bintangSesiIni + " ⭐",
+            "Sesi Selesai",
+            JOptionPane.INFORMATION_MESSAGE
+        );
+        dispose();
+    }
+}

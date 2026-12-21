@@ -1,0 +1,25 @@
+/**
+ * INHERITANCE (Pewarisan):
+ * GuruPanelFrame mewarisi kelas JFrame untuk menampilkan jendela panel manajemen guru.
+ */
+public class GuruPanelFrame extends JFrame {
+    // ENCAPSULATION: Atribut dan objek DAO dilindungi dengan access modifier 'private'
+    private final MainFrame mainFrame;
+    private Guru guruAktif;
+
+    private final GuruDAO guruDAO = new GuruDAO();
+    private final SiswaDAO siswaDAO = new SiswaDAO();
+    private final MateriDAO materiDAO = new MateriDAO();
+    private final SoalDAO soalDAO = new SoalDAO();
+    private final RekapDAO rekapDAO = new RekapDAO();
+    // ... (atribut tabel & komponen lainnya tetap sama)
+
+    /**
+     * CONSTRUCTOR BERPARAMETER:
+     * Menginisialisasi seluruh tab manajemen kelas berdasarkan objek Guru yang login.
+     */
+    public GuruPanelFrame(MainFrame mainFrame, Guru guruAktif) {
+        this.mainFrame = mainFrame;
+        this.guruAktif = guruAktif;
+        // ... (isi konstruktor & method lainnya tetap sama persis)
+    }
