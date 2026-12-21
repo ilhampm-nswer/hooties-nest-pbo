@@ -130,7 +130,6 @@ public class KoneksiDB {
             }
         }
 
-        // Data awal 3 Wali Kelas (PAUD, TK A, TK B)
         st.execute("""
             INSERT INTO guru (nama_guru, username, password, kelompok) VALUES
             ('Bu Sari', 'paud1', '123', 'PAUD'),
@@ -138,7 +137,6 @@ public class KoneksiDB {
             ('Pak Budi', 'tkb1', '123', 'TK B')
         """);
 
-        // Data awal contoh Siswa per Wali Kelas
         st.execute("""
             INSERT INTO siswa (id_guru, nama_siswa, usia, kelompok, total_bintang) VALUES
             (1, 'Alya', 3, 'PAUD', 0),
@@ -147,7 +145,6 @@ public class KoneksiDB {
             (3, 'Bima', 6, 'TK B', 0)
         """);
 
-        // Data awal contoh Kotak Materi TERBUKA (batas waktu 30 hari ke depan)
         st.execute("""
             INSERT INTO materi_soal (id_guru, kelompok, kategori, judul_materi, status_kunci, batas_waktu) VALUES
             (1, 'PAUD', 'Warna & Bentuk', 'Sesi 1 - Mengenal Warna Dasar', 'TERBUKA', datetime('now', 'localtime', '+30 days')),
@@ -155,7 +152,6 @@ public class KoneksiDB {
             (3, 'TK B', 'Numerasi Bertahap', 'Sesi 1 - Hitung Persiapan SD', 'TERBUKA', datetime('now', 'localtime', '+30 days'))
         """);
 
-        // Data awal contoh Butir Soal
         st.execute("""
             INSERT INTO soal (id_guru, id_materi, kelompok, kategori, pertanyaan, pilihan_a, pilihan_b, pilihan_c, pilihan_d, jawaban_benar, poin_bintang) VALUES
             (1, 1, 'PAUD', 'Warna & Bentuk', 'Apa warna buah apel matang?', 'Merah', 'Biru', 'Hitam', 'Ungu', 'Merah', 1),

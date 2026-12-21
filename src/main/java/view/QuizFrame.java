@@ -55,20 +55,20 @@ public class QuizFrame extends JFrame {
         }
         Soal s = daftarSoal.get(indexSoal);
         lblPertanyaan.setText("<html><center>" + s.getPertanyaan() + "</center></html>");
-        btnOpsi[0].setText(s.getOpsiA());
-        btnOpsi[1].setText(s.getOpsiB());
-        btnOpsi[2].setText(s.getOpsiC());
-        btnOpsi[3].setText(s.getOpsiD());
+        btnOpsi[0].setText(s.getPilihanA());
+        btnOpsi[1].setText(s.getPilihanB());
+        btnOpsi[2].setText(s.getPilihanC());
+        btnOpsi[3].setText(s.getPilihanD());
     }
 
     private void periksaJawaban(String jawabanDipilih) {
         Soal s = daftarSoal.get(indexSoal);
-        boolean benar = jawabanDipilih.equals(s.getKunciJawaban());
+        boolean benar = jawabanDipilih.equals(s.getJawabanBenar());
         if (benar) {
             JOptionPane.showMessageDialog(this, "Benar! Kamu dapat +1 ⭐", "Hebat!", JOptionPane.INFORMATION_MESSAGE);
             // TODO: Tambah bintang ke DB via SiswaDAO & catat ke riwayat_belajar
         } else {
-            JOptionPane.showMessageDialog(this, "Belum tepat. Jawaban yang benar: " + s.getKunciJawaban(), "Coba Lagi!", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Belum tepat. Jawaban yang benar: " + s.getJawabanBenar(), "Coba Lagi!", JOptionPane.WARNING_MESSAGE);
         }
 
         indexSoal++;
