@@ -4,14 +4,17 @@ import dao.GuruDAO;
 import dao.MateriDAO;
 import dao.RekapDAO;
 import dao.SiswaDAO;
+import dao.SoalDAO;
 import model.Guru;
 import model.MateriSoal;
 import model.Pengguna;
 import model.Siswa;
+import model.Soal;
 
 import javax.swing.*;
 import java.awt.*;
 import java.util.List;
+import java.util.Set;
 
 public class MainFrame extends JFrame {
     private JComboBox<String> cbKelompokUsia;
@@ -24,7 +27,9 @@ public class MainFrame extends JFrame {
     private final GuruDAO guruDAO = new GuruDAO();
     private final SiswaDAO siswaDAO = new SiswaDAO();
     private final MateriDAO materiDAO = new MateriDAO();
+    private final SoalDAO soalDAO = new SoalDAO();
     private final RekapDAO rekapDAO = new RekapDAO();
+    private boolean sedangMemuat = false;
 
     public MainFrame() {
         setTitle("HootiesNest — Belajar Sambil Bermain");
@@ -73,9 +78,15 @@ public class MainFrame extends JFrame {
         lblBintang = new JLabel("⭐ 0 Bintang");
         lblBintang.setFont(new Font("Segoe UI Emoji", Font.BOLD, 14));
 
-        cbKelompokUsia.addActionListener(e -> muatWaliKelas());
-        cbWaliKelas.addActionListener(e -> muatDaftarSiswa());
-        cbNamaAnak.addActionListener(e -> updateProfilAnak());
+        cbKelompokUsia.addActionListener(e -> {
+            if (!sedangMemuat) muatWaliKelas();
+        });
+        cbWaliKelas.addActionListener(e -> {
+            if (!sedangMemuat) muatDaftarSiswa();
+        });
+        cbNamaAnak.addActionListener(e -> {
+            if (!sedangMemuat) updateProfilAnak();
+        });
 
         filterPanel.add(new JLabel("Kelompok Usia:"));
         filterPanel.add(cbKelompokUsia);
@@ -124,26 +135,30 @@ public class MainFrame extends JFrame {
     }
 
     private void muatWaliKelas() {
+        sedangMemuat = true;
         cbWaliKelas.removeAllItems();
         String kelompok = (String) cbKelompokUsia.getSelectedItem();
-        if (kelompok == null) return;
-
-        List<Guru> daftarGuru = guruDAO.getByKelompok(kelompok); // sesuaikan nama method jika perlu
-        for (Guru g : daftarGuru) {
-            cbWaliKelas.addItem(g);
+        if (kelompok != null) {
+            List<Guru> daftarGuru = guruDAO.ambilGuruByKelompok(kelompok);
+            for (Guru g : daftarGuru) {
+                cbWaliKelas.addItem(g);
+            }
         }
+        sedangMemuat = false;
         muatDaftarSiswa();
     }
 
     private void muatDaftarSiswa() {
+        sedangMemuat = true;
         cbNamaAnak.removeAllItems();
         Guru guru = (Guru) cbWaliKelas.getSelectedItem();
-        if (guru == null) return;
-
-        List<Siswa> daftarSiswa = siswaDAO.getByGuru(guru.getId()); // sesuaikan nama method jika perlu
-        for (Siswa s : daftarSiswa) {
-            cbNamaAnak.addItem(s);
+        if (guru != null) {
+            List<Siswa> daftarSiswa = siswaDAO.ambilByKelompokDanGuru(guru.getKelompok(), guru.getId());
+            for (Siswa s : daftarSiswa) {
+                cbNamaAnak.addItem(s);
+            }
         }
+        sedangMemuat = false;
         updateProfilAnak();
     }
 
@@ -152,14 +167,24 @@ public class MainFrame extends JFrame {
         Guru guru = (Guru) cbWaliKelas.getSelectedItem();
         if (guru == null || siswa == null) return;
 
-        List<MateriSoal> daftarMateri = materiDAO.getByGuru(guru.getId()); // sesuaikan nama method jika perlu
+        List<MateriSoal> daftarMateri = materiDAO.tampilkanSemua().stream()
+                .filter(m -> m.getIdGuru() == guru.getId() && guru.getKelompok().equalsIgnoreCase(m.getKelompok()))
+                .toList();
+
         if (daftarMateri.isEmpty()) {
             JLabel kosong = new JLabel("Belum ada kotak materi dari wali kelas ini.", SwingConstants.CENTER);
             panelKotakMateri.add(kosong);
         } else {
+            Set<Integer> idSoalSelesai = rekapDAO.ambilIdSoalSudahDikerjakan(siswa.getKelompok(), siswa.getId());
             for (MateriSoal m : daftarMateri) {
-                int totalSoal = new dao.SoalDAO().getByMateri(m.getId()).size();
-                int selesai = rekapDAO.hitungSudahDikerjakan(siswa.getId(), m.getId());
+                List<Soal> daftarSoalMateri = soalDAO.ambilByIdMateri(m.getIdMateri());
+                int totalSoal = daftarSoalMateri.size();
+                int selesai = 0;
+                for (Soal s : daftarSoalMateri) {
+                    if (idSoalSelesai.contains(s.getIdSoal())) {
+                        selesai++;
+                    }
+                }
 
                 String status;
                 boolean bisaDiklik = false;
@@ -172,11 +197,11 @@ public class MainFrame extends JFrame {
                     bisaDiklik = totalSoal > 0;
                 }
 
-                String judulKartu = "<html><center><b>" + m.getKategori() + "</b><br>" + m.getJudul()
+                String judulKartu = "<html><center><b>" + m.getKategori() + "</b><br>" + m.getJudulMateri()
                         + "<br><small>(" + totalSoal + " Soal)</small></center></html>";
 
                 panelKotakMateri.add(buatKartuMateri(judulKartu, status, bisaDiklik,
-                        () -> new QuizFrame(this, siswa, m.getId(), m.getJudul()).setVisible(true)));
+                        () -> new QuizFrame(this, siswa, m.getIdMateri(), m.getJudulMateri()).setVisible(true)));
             }
         }
 
@@ -218,7 +243,7 @@ public class MainFrame extends JFrame {
                 JOptionPane.showMessageDialog(this, "Username dan password wajib diisi!", "Validasi", JOptionPane.WARNING_MESSAGE);
                 return;
             }
-            Guru guruAktif = guruDAO.login(user, pass); // sesuaikan nama method jika perlu
+            Guru guruAktif = guruDAO.login(user, pass);
             if (guruAktif != null) {
                 new GuruPanelFrame(guruAktif).setVisible(true);
             } else {
