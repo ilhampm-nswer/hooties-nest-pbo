@@ -1,7 +1,11 @@
 package view;
 
+import dao.RekapDAO;
+import dao.SiswaDAO;
+import dao.SoalDAO;
 import model.Siswa;
 import model.Soal;
+
 import javax.swing.*;
 import java.awt.*;
 import java.util.List;
@@ -10,8 +14,12 @@ public class QuizFrame extends JFrame {
     private final MainFrame parent;
     private final Siswa siswaAktif;
     private final int idMateri;
-    private List<Soal> daftarSoal;
+    private final List<Soal> daftarSoal;
     private int indexSoal = 0;
+
+    private final SoalDAO soalDAO = new SoalDAO();
+    private final SiswaDAO siswaDAO = new SiswaDAO();
+    private final RekapDAO rekapDAO = new RekapDAO();
 
     private JLabel lblPertanyaan;
     private JButton[] btnOpsi = new JButton[4];
@@ -20,9 +28,10 @@ public class QuizFrame extends JFrame {
         this.parent = parent;
         this.siswaAktif = siswaAktif;
         this.idMateri = idMateri;
+        this.daftarSoal = soalDAO.getByMateri(idMateri); // sesuaikan nama method jika perlu
 
         setTitle("Kuis: " + judulMateri + " — " + siswaAktif.getNama());
-        setSize(650, 420);
+        setSize(680, 440);
         setLocationRelativeTo(parent);
         setLayout(new BorderLayout(15, 15));
 
@@ -43,18 +52,23 @@ public class QuizFrame extends JFrame {
         }
         add(panelOpsi, BorderLayout.CENTER);
 
-        // TODO: Isi daftarSoal dari SoalDAO.getByMateri(idMateri)
         tampilkanSoal();
     }
 
     private void tampilkanSoal() {
         if (daftarSoal == null || indexSoal >= daftarSoal.size()) {
-            JOptionPane.showMessageDialog(this, "Kuis selesai! Semua bintang telah disimpan. ⭐", "Hebat!", JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(this,
+                    "Kuis selesai! Semua bintang telah disimpan. ⭐",
+                    "Hebat!", JOptionPane.INFORMATION_MESSAGE);
+            if (parent != null) {
+                parent.refreshSetelahKuis();
+            }
             dispose();
             return;
         }
         Soal s = daftarSoal.get(indexSoal);
-        lblPertanyaan.setText("<html><center>" + s.getPertanyaan() + "</center></html>");
+        lblPertanyaan.setText("<html><center>(" + (indexSoal + 1) + "/" + daftarSoal.size() + ") "
+                + s.getPertanyaan() + "</center></html>");
         btnOpsi[0].setText(s.getPilihanA());
         btnOpsi[1].setText(s.getPilihanB());
         btnOpsi[2].setText(s.getPilihanC());
@@ -64,11 +78,19 @@ public class QuizFrame extends JFrame {
     private void periksaJawaban(String jawabanDipilih) {
         Soal s = daftarSoal.get(indexSoal);
         boolean benar = jawabanDipilih.equals(s.getJawabanBenar());
+
+        // Catat riwayat pengerjaan (benar maupun salah agar status SELESAI terdeteksi)
+        rekapDAO.simpanRiwayat(siswaAktif.getId(), idMateri, s.getId(), jawabanDipilih, benar);
+
         if (benar) {
+            int bintangBaru = siswaAktif.getTotalBintang() + 1;
+            siswaAktif.setTotalBintang(bintangBaru);
+            siswaDAO.updateBintang(siswaAktif.getId(), bintangBaru);
             JOptionPane.showMessageDialog(this, "Benar! Kamu dapat +1 ⭐", "Hebat!", JOptionPane.INFORMATION_MESSAGE);
-            // TODO: Tambah bintang ke DB via SiswaDAO & catat ke riwayat_belajar
         } else {
-            JOptionPane.showMessageDialog(this, "Belum tepat. Jawaban yang benar: " + s.getJawabanBenar(), "Coba Lagi!", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this,
+                    "Belum tepat. Jawaban yang benar: " + s.getJawabanBenar(),
+                    "Coba Lagi!", JOptionPane.WARNING_MESSAGE);
         }
 
         indexSoal++;

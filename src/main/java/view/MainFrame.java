@@ -1,32 +1,50 @@
 package view;
 
+import dao.GuruDAO;
+import dao.MateriDAO;
+import dao.RekapDAO;
+import dao.SiswaDAO;
 import model.Guru;
+import model.MateriSoal;
 import model.Pengguna;
 import model.Siswa;
+
 import javax.swing.*;
 import java.awt.*;
+import java.util.List;
 
 public class MainFrame extends JFrame {
     private JComboBox<String> cbKelompokUsia;
     private JComboBox<Guru> cbWaliKelas;
     private JComboBox<Siswa> cbNamaAnak;
-    private JLabel lblInfoProfil; // Menampilkan hasil Polimorfisme
+    private JLabel lblInfoProfil;
     private JLabel lblBintang;
     private JPanel panelKotakMateri;
 
+    private final GuruDAO guruDAO = new GuruDAO();
+    private final SiswaDAO siswaDAO = new SiswaDAO();
+    private final MateriDAO materiDAO = new MateriDAO();
+    private final RekapDAO rekapDAO = new RekapDAO();
+
     public MainFrame() {
         setTitle("HootiesNest — Belajar Sambil Bermain");
-        setSize(950, 650);
+        setSize(980, 660);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
         setLayout(new BorderLayout(10, 10));
 
-        initHeader();
-        initFilterPanel();
+        JPanel topContainer = new JPanel(new BorderLayout());
+        topContainer.add(buatHeader(), BorderLayout.NORTH);
+        topContainer.add(buatFilterPanel(), BorderLayout.SOUTH);
+        add(topContainer, BorderLayout.NORTH);
+
         initMateriGrid();
+
+        // Langsung isi dropdown saat aplikasi pertama kali dibuka
+        muatWaliKelas();
     }
 
-    private void initHeader() {
+    private JPanel buatHeader() {
         JPanel header = new JPanel(new BorderLayout());
         header.setBackground(new Color(45, 110, 175));
         header.setBorder(BorderFactory.createEmptyBorder(12, 18, 12, 18));
@@ -41,10 +59,10 @@ public class MainFrame extends JFrame {
 
         header.add(title, BorderLayout.WEST);
         header.add(btnLoginGuru, BorderLayout.EAST);
-        add(header, BorderLayout.NORTH);
+        return header;
     }
 
-    private void initFilterPanel() {
+    private JPanel buatFilterPanel() {
         JPanel filterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 10));
         filterPanel.setBorder(BorderFactory.createTitledBorder("Pilih Konteks Belajar"));
 
@@ -55,7 +73,6 @@ public class MainFrame extends JFrame {
         lblBintang = new JLabel("⭐ 0 Bintang");
         lblBintang.setFont(new Font("Segoe UI Emoji", Font.BOLD, 14));
 
-        // Listener berjenjang
         cbKelompokUsia.addActionListener(e -> muatWaliKelas());
         cbWaliKelas.addActionListener(e -> muatDaftarSiswa());
         cbNamaAnak.addActionListener(e -> updateProfilAnak());
@@ -69,7 +86,7 @@ public class MainFrame extends JFrame {
         filterPanel.add(lblBintang);
         filterPanel.add(lblInfoProfil);
 
-        add(filterPanel, BorderLayout.SOUTH);
+        return filterPanel;
     }
 
     private void initMateriGrid() {
@@ -79,39 +96,89 @@ public class MainFrame extends JFrame {
         add(scrollPane, BorderLayout.CENTER);
     }
 
-    // Contoh penerapan POLIMORFISME pada antarmuka
     private void tampilkanInfoPengguna(Pengguna p) {
         if (p != null) {
-            // Memanggil abstract method yang di-override di Guru / Siswa
             lblInfoProfil.setText("Profil: " + p.getRingkasanProfil());
+        } else {
+            lblInfoProfil.setText("Profil: -");
         }
+    }
+
+    public void refreshSetelahKuis() {
+        updateProfilAnak();
     }
 
     private void updateProfilAnak() {
         Siswa siswa = (Siswa) cbNamaAnak.getSelectedItem();
         if (siswa != null) {
             lblBintang.setText("⭐ " + siswa.getTotalBintang() + " Bintang");
-            tampilkanInfoPengguna(siswa); // Polimorfisme: Siswa sebagai Pengguna
+            tampilkanInfoPengguna(siswa);
             muatKotakMateri(siswa);
+        } else {
+            lblBintang.setText("⭐ 0 Bintang");
+            tampilkanInfoPengguna(null);
+            panelKotakMateri.removeAll();
+            panelKotakMateri.revalidate();
+            panelKotakMateri.repaint();
         }
     }
 
     private void muatWaliKelas() {
-        // TODO: Panggil GuruDAO.getByKelompok((String) cbKelompokUsia.getSelectedItem())
+        cbWaliKelas.removeAllItems();
+        String kelompok = (String) cbKelompokUsia.getSelectedItem();
+        if (kelompok == null) return;
+
+        List<Guru> daftarGuru = guruDAO.getByKelompok(kelompok); // sesuaikan nama method jika perlu
+        for (Guru g : daftarGuru) {
+            cbWaliKelas.addItem(g);
+        }
+        muatDaftarSiswa();
     }
 
     private void muatDaftarSiswa() {
-        // TODO: Panggil SiswaDAO.getByGuru(guruTerpilih.getId())
+        cbNamaAnak.removeAllItems();
+        Guru guru = (Guru) cbWaliKelas.getSelectedItem();
+        if (guru == null) return;
+
+        List<Siswa> daftarSiswa = siswaDAO.getByGuru(guru.getId()); // sesuaikan nama method jika perlu
+        for (Siswa s : daftarSiswa) {
+            cbNamaAnak.addItem(s);
+        }
+        updateProfilAnak();
     }
 
     private void muatKotakMateri(Siswa siswa) {
         panelKotakMateri.removeAll();
-        // Contoh render 3 status visual kartu materi
-        panelKotakMateri.add(buatKartuMateri("Warna & Bentuk", "TERBUKA", true, () -> {
-            new QuizFrame(this, siswa, 1, "Warna & Bentuk").setVisible(true);
-        }));
-        panelKotakMateri.add(buatKartuMateri("Angka Dasar", "TERKUNCI", false, null));
-        panelKotakMateri.add(buatKartuMateri("Hewan & Suara", "SUDAH SELESAI", false, null));
+        Guru guru = (Guru) cbWaliKelas.getSelectedItem();
+        if (guru == null || siswa == null) return;
+
+        List<MateriSoal> daftarMateri = materiDAO.getByGuru(guru.getId()); // sesuaikan nama method jika perlu
+        if (daftarMateri.isEmpty()) {
+            JLabel kosong = new JLabel("Belum ada kotak materi dari wali kelas ini.", SwingConstants.CENTER);
+            panelKotakMateri.add(kosong);
+        } else {
+            for (MateriSoal m : daftarMateri) {
+                int totalSoal = new dao.SoalDAO().getByMateri(m.getId()).size();
+                int selesai = rekapDAO.hitungSudahDikerjakan(siswa.getId(), m.getId());
+
+                String status;
+                boolean bisaDiklik = false;
+                if (m.isTerkunci()) {
+                    status = "TERKUNCI";
+                } else if (totalSoal > 0 && selesai >= totalSoal) {
+                    status = "SUDAH SELESAI";
+                } else {
+                    status = "TERBUKA";
+                    bisaDiklik = totalSoal > 0;
+                }
+
+                String judulKartu = "<html><center><b>" + m.getKategori() + "</b><br>" + m.getJudul()
+                        + "<br><small>(" + totalSoal + " Soal)</small></center></html>";
+
+                panelKotakMateri.add(buatKartuMateri(judulKartu, status, bisaDiklik,
+                        () -> new QuizFrame(this, siswa, m.getId(), m.getJudul()).setVisible(true)));
+            }
+        }
 
         panelKotakMateri.revalidate();
         panelKotakMateri.repaint();
@@ -125,7 +192,7 @@ public class MainFrame extends JFrame {
                 : new Color(240, 240, 240));
 
         JLabel lblJudul = new JLabel(judul, SwingConstants.CENTER);
-        lblJudul.setFont(new Font("Segoe UI", Font.BOLD, 16));
+        lblJudul.setFont(new Font("Segoe UI", Font.PLAIN, 14));
 
         JButton btnAksi = new JButton(status);
         btnAksi.setEnabled(bisaDiklik);
@@ -151,8 +218,12 @@ public class MainFrame extends JFrame {
                 JOptionPane.showMessageDialog(this, "Username dan password wajib diisi!", "Validasi", JOptionPane.WARNING_MESSAGE);
                 return;
             }
-            // TODO: Validasi ke GuruDAO.login(user, pass)
-            // Jika berhasil -> buka GuruPanelFrame(guruAktif)
+            Guru guruAktif = guruDAO.login(user, pass); // sesuaikan nama method jika perlu
+            if (guruAktif != null) {
+                new GuruPanelFrame(guruAktif).setVisible(true);
+            } else {
+                JOptionPane.showMessageDialog(this, "Username atau password salah!", "Login Gagal", JOptionPane.ERROR_MESSAGE);
+            }
         }
     }
 }
