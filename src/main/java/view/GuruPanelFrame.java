@@ -36,6 +36,7 @@ import java.util.zip.ZipOutputStream;
 public class GuruPanelFrame extends JFrame {
     private static final Color WARNA_HEADER = new Color(62, 107, 118);
     private static final Color WARNA_BG = new Color(245, 247, 250);
+    private static final Color WARNA_GARIS = new Color(210, 218, 224);
 
     private final Guru guruAktif;
 
@@ -44,18 +45,18 @@ public class GuruPanelFrame extends JFrame {
     private final MateriDAO materiDAO = new MateriDAO();
     private final SoalDAO soalDAO = new SoalDAO();
     private final RekapDAO rekapDAO = new RekapDAO();
-    private final SimpleDateFormat fmtWaktu = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.forLanguageTag("id-ID"));
+    private final SimpleDateFormat fmtWaktu = new SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.forLanguageTag("id-ID"));
 
     private JLabel lblHeaderProfil;
 
-    // Tab 1: Kelola Siswa
+    // Tab 1: Kelola Data Siswa
     private DefaultTableModel modelSiswa;
     private JTable tabelSiswa;
     private JTextField txtNamaSiswa, txtUsiaSiswa;
 
-    // Tab 2: Kelola Materi & Bank Soal
+    // Tab 2: Kelola Materi & Bank Soal (Pola Karcis Sesi)
     private JComboBox<String> cbKategoriMateri;
-    private JComboBox<MateriItem> cbSesiAktif;
+    private JLabel lblSesiAktifInfo;
     private JTextField txtJudulSesi;
     private JComboBox<String> cbStatusKunci;
     private JCheckBox chkPakaiBatasWaktu;
@@ -65,28 +66,36 @@ public class GuruPanelFrame extends JFrame {
     private JTextField txtPertanyaan, txtOpsiA, txtOpsiB, txtOpsiC, txtOpsiD;
     private JComboBox<String> cbKunciSoal;
     private JTabbedPane tabsKategoriSoal;
+    private final Map<String, JPanel> mapPanelKarcisSoal = new LinkedHashMap<>();
+    private final Map<String, JLabel> mapLabelSesiSoal = new LinkedHashMap<>();
     private final Map<String, DefaultTableModel> mapModelSoal = new LinkedHashMap<>();
     private final Map<String, JTable> mapTabelSoal = new LinkedHashMap<>();
     private final Map<String, List<Soal>> mapDataSoal = new LinkedHashMap<>();
+    private final Map<String, Integer> mapSelectedMateriSoal = new LinkedHashMap<>();
     private boolean sedangSinkronMateri = false;
 
-    // Tab 3: Rekap Hasil Belajar
+    // Tab 3: Rekap Hasil Belajar (Kartu Siswa + Sub-tab Kategori + Karcis Nilai Sesi)
     private JTextField txtCariSiswa;
     private JPanel panelDaftarKartuSiswa;
     private JLabel lblInfoSiswaRekap;
     private JComboBox<String> cbKategoriReset;
-    private DefaultTableModel modelRaporSiswa;
+    private JTabbedPane tabsRekapKategori;
+    private final Map<String, JPanel> mapPanelKarcisRekap = new LinkedHashMap<>();
     private int idSiswaTerpilihRekap = -1;
+    private boolean sedangSinkronRekap = false;
 
-    // Tab 4: Rekap Kunci Jawaban
+    // Tab 4: Rekap Kunci Jawaban (Sub-tab Kategori + Karcis Sesi + Tabel Kunci Sesi)
+    private final Map<String, JPanel> mapPanelKarcisKunci = new LinkedHashMap<>();
+    private final Map<String, JLabel> mapLabelSesiKunci = new LinkedHashMap<>();
     private final Map<String, DefaultTableModel> mapModelKunci = new LinkedHashMap<>();
+    private final Map<String, Integer> mapSelectedMateriKunci = new LinkedHashMap<>();
 
     public GuruPanelFrame(Guru guruAktif) {
         this.guruAktif = guruAktif;
 
         setTitle("Panel Guru [" + guruAktif.getKelompok() + "] — " + guruAktif.getNama());
-        setSize(1140, 720);
-        setMinimumSize(new Dimension(1000, 640));
+        setSize(1180, 740);
+        setMinimumSize(new Dimension(1020, 650));
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         setLocationRelativeTo(null);
         setLayout(new BorderLayout());
@@ -144,11 +153,104 @@ public class GuruPanelFrame extends JFrame {
         };
     }
 
+    private String escapeHtml(String teks) {
+        if (teks == null) return "";
+        return teks.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private JButton buatTombolAksen(String teks) {
+        JButton btn = new JButton(teks);
+        btn.setBackground(WARNA_HEADER);
+        btn.setForeground(Color.WHITE);
+        btn.setOpaque(true);
+        btn.setBorderPainted(false);
+        btn.setFocusPainted(false);
+        btn.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return btn;
+    }
+
     private List<MateriSoal> ambilMateriGuru() {
         return materiDAO.tampilkanSemua().stream()
                 .filter(m -> m.getIdGuru() == guruAktif.getId()
                         && guruAktif.getKelompok().equalsIgnoreCase(m.getKelompok()))
                 .toList();
+    }
+
+    private List<MateriSoal> ambilMateriByKategori(List<MateriSoal> semuaMateri, String kategori) {
+        return semuaMateri.stream()
+                .filter(m -> kategori.equalsIgnoreCase(m.getKategori()))
+                .toList();
+    }
+
+    /**
+     * Komponen karcis sesi seragam yang dipakai pada Tab 2 (Bank Soal) dan Tab 4 (Kunci Jawaban).
+     */
+    private JPanel buatKarcisSesi(MateriSoal m, int jumlahSoal, boolean terpilih, Runnable saatDiklik) {
+        boolean terkunci = m.isTerkunci();
+        Color warnaAksen = terkunci ? new Color(195, 75, 75) : new Color(55, 148, 102);
+        Color bgDefault = terpilih
+                ? new Color(224, 240, 245)
+                : (terkunci ? new Color(253, 243, 243) : Color.WHITE);
+        Color borderLuar = terpilih ? WARNA_HEADER : WARNA_GARIS;
+
+        JPanel karcis = new JPanel(new BorderLayout(0, 5));
+        karcis.setBackground(bgDefault);
+        karcis.setAlignmentX(Component.LEFT_ALIGNMENT);
+        karcis.setMaximumSize(new Dimension(Integer.MAX_VALUE, 92));
+        karcis.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        karcis.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(terpilih ? 2 : 1, 5, terpilih ? 2 : 1, terpilih ? 2 : 1,
+                        terpilih ? WARNA_HEADER : warnaAksen),
+                BorderFactory.createEmptyBorder(8, 10, 8, 10)
+        ));
+
+        JLabel lblJudul = new JLabel("<html><b>" + escapeHtml(m.getJudulMateri()) + "</b></html>");
+        lblJudul.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        lblJudul.setForeground(new Color(32, 44, 54));
+
+        String statusTeks = terkunci ? "TERKUNCI" : "TERBUKA";
+        String waktuTeks = (m.getBatasWaktu() != null)
+                ? "Batas: " + fmtWaktu.format(m.getBatasWaktu())
+                : "Tanpa batas waktu";
+
+        JLabel lblMeta = new JLabel("<html><b>" + statusTeks + "</b> &bull; " + jumlahSoal + " soal<br>"
+                + "<span style='color:#5c6b75'>" + escapeHtml(waktuTeks) + "</span></html>");
+        lblMeta.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        lblMeta.setForeground(warnaAksen);
+
+        karcis.add(lblJudul, BorderLayout.NORTH);
+        karcis.add(lblMeta, BorderLayout.SOUTH);
+
+        karcis.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (saatDiklik != null) saatDiklik.run();
+            }
+
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                if (!terpilih) karcis.setBackground(new Color(238, 246, 249));
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                karcis.setBackground(bgDefault);
+            }
+        });
+
+        karcis.setToolTipText(borderLuar.toString());
+        karcis.setToolTipText("Klik untuk membuka sesi: " + m.getJudulMateri());
+        return karcis;
+    }
+
+    private JLabel buatLabelKosong(String teks) {
+        JLabel lbl = new JLabel("<html><center>" + escapeHtml(teks) + "</center></html>", SwingConstants.CENTER);
+        lbl.setFont(new Font("Segoe UI", Font.ITALIC, 12));
+        lbl.setForeground(new Color(125, 136, 145));
+        lbl.setAlignmentX(Component.CENTER_ALIGNMENT);
+        lbl.setBorder(BorderFactory.createEmptyBorder(20, 8, 20, 8));
+        return lbl;
     }
 
     // ==================== TAB 1: KELOLA DATA SISWA ====================
@@ -163,7 +265,7 @@ public class GuruPanelFrame extends JFrame {
 
         txtNamaSiswa = new JTextField(20);
         txtUsiaSiswa = new JTextField(4);
-        JButton btnTambah = new JButton("Tambah");
+        JButton btnTambah = buatTombolAksen("Tambah");
         JButton btnUbah = new JButton("Ubah");
         JButton btnHapus = new JButton("Hapus");
         JButton btnBersihkan = new JButton("Bersihkan");
@@ -283,75 +385,72 @@ public class GuruPanelFrame extends JFrame {
     private JPanel buatPanelMateriDanSoal() {
         JPanel root = new JPanel(new BorderLayout(10, 10));
         root.setBackground(WARNA_BG);
-        root.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        root.setBorder(BorderFactory.createEmptyBorder(10, 12, 12, 12));
 
         // 1. Panel Pengaturan Sesi Materi
         JPanel panelMateri = new JPanel(new GridBagLayout());
         panelMateri.setBackground(Color.WHITE);
         panelMateri.setBorder(BorderFactory.createTitledBorder("Pengaturan Sesi Materi, Kunci Akses & Batas Waktu Pengerjaan"));
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(5, 6, 5, 6);
+        gbc.insets = new Insets(4, 6, 4, 6);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
         cbKategoriMateri = new JComboBox<>(getDaftarKategoriKelompok());
-        cbSesiAktif = new JComboBox<>();
+        lblSesiAktifInfo = new JLabel("Belum ada sesi terpilih");
+        lblSesiAktifInfo.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        lblSesiAktifInfo.setForeground(new Color(40, 78, 92));
+
         txtJudulSesi = new JTextField();
         cbStatusKunci = new JComboBox<>(new String[]{"TERBUKA", "TERKUNCI"});
-        chkPakaiBatasWaktu = new JCheckBox("Aktifkan Batas Waktu");
+        chkPakaiBatasWaktu = new JCheckBox("Batas Waktu");
         chkPakaiBatasWaktu.setOpaque(false);
 
         spBatasWaktu = new JSpinner(new SpinnerDateModel(new Date(), null, null, Calendar.MINUTE));
         spBatasWaktu.setEditor(new JSpinner.DateEditor(spBatasWaktu, "yyyy-MM-dd HH:mm"));
         spBatasWaktu.setEnabled(false);
-
         chkPakaiBatasWaktu.addActionListener(e -> spBatasWaktu.setEnabled(chkPakaiBatasWaktu.isSelected()));
 
         JButton btnBuatSesi = new JButton("+ Buat Sesi Baru");
-        JButton btnSimpanSesi = new JButton("Simpan Kunci & Batas Waktu");
-        btnSimpanSesi.setBackground(WARNA_HEADER);
-        btnSimpanSesi.setForeground(Color.WHITE);
-        btnSimpanSesi.setFocusPainted(false);
+        JButton btnSimpanSesi = buatTombolAksen("Simpan Pengaturan Sesi");
         JButton btnHapusSesi = new JButton("Hapus Sesi");
 
         // Baris 0: Kategori & Sesi Aktif
         gbc.gridy = 0;
-        gbc.gridx = 0; gbc.weightx = 0; panelMateri.add(new JLabel("1. Kategori:"), gbc);
-        gbc.gridx = 1; gbc.weightx = 0.35; panelMateri.add(cbKategoriMateri, gbc);
-        gbc.gridx = 2; gbc.weightx = 0; panelMateri.add(new JLabel("2. Pilih Sesi Materi Aktif:"), gbc);
-        gbc.gridx = 3; gbc.weightx = 0.65; gbc.gridwidth = 2; panelMateri.add(cbSesiAktif, gbc);
-        gbc.gridwidth = 1;
+        gbc.gridx = 0; gbc.weightx = 0; panelMateri.add(new JLabel("Kategori:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 0.3; panelMateri.add(cbKategoriMateri, gbc);
+        gbc.gridx = 2; gbc.weightx = 0; panelMateri.add(new JLabel("Sesi Terpilih:"), gbc);
+        gbc.gridx = 3; gbc.weightx = 0.7; panelMateri.add(lblSesiAktifInfo, gbc);
 
-        // Baris 1: Judul Sesi, Status Kunci, Batas Waktu
+        // Baris 1: Judul Sesi & Status/Batas Waktu
         gbc.gridy = 1;
-        gbc.gridx = 0; gbc.weightx = 0; panelMateri.add(new JLabel("3. Judul Sesi / Materi:"), gbc);
-        gbc.gridx = 1; gbc.weightx = 0.35; panelMateri.add(txtJudulSesi, gbc);
-        gbc.gridx = 2; gbc.weightx = 0; panelMateri.add(new JLabel("4. Status & Batas Waktu:"), gbc);
+        gbc.gridx = 0; gbc.weightx = 0; panelMateri.add(new JLabel("Judul Sesi:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 0.3; panelMateri.add(txtJudulSesi, gbc);
+        gbc.gridx = 2; gbc.weightx = 0; panelMateri.add(new JLabel("Akses & Waktu:"), gbc);
 
         JPanel panelKunciWaktu = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         panelKunciWaktu.setOpaque(false);
         panelKunciWaktu.add(cbStatusKunci);
         panelKunciWaktu.add(chkPakaiBatasWaktu);
         panelKunciWaktu.add(spBatasWaktu);
-        gbc.gridx = 3; gbc.weightx = 0.65; gbc.gridwidth = 2; panelMateri.add(panelKunciWaktu, gbc);
-        gbc.gridwidth = 1;
+        gbc.gridx = 3; gbc.weightx = 0.7; panelMateri.add(panelKunciWaktu, gbc);
 
         // Baris 2: Aksi Sesi
         gbc.gridy = 2;
-        gbc.gridx = 0; gbc.weightx = 0; panelMateri.add(new JLabel("Aksi Sesi Materi:"), gbc);
+        gbc.gridx = 0; gbc.weightx = 0; panelMateri.add(new JLabel("Aksi Sesi:"), gbc);
         JPanel panelBtnSesi = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         panelBtnSesi.setOpaque(false);
         panelBtnSesi.add(btnBuatSesi);
         panelBtnSesi.add(btnSimpanSesi);
         panelBtnSesi.add(btnHapusSesi);
-        gbc.gridx = 1; gbc.gridwidth = 4; gbc.weightx = 1.0; panelMateri.add(panelBtnSesi, gbc);
+        gbc.gridx = 1; gbc.gridwidth = 3; gbc.weightx = 1.0; panelMateri.add(panelBtnSesi, gbc);
         gbc.gridwidth = 1;
 
         // 2. Panel Input / Edit Butir Soal
         JPanel panelFormSoal = new JPanel(new GridBagLayout());
         panelFormSoal.setBackground(Color.WHITE);
-        panelFormSoal.setBorder(BorderFactory.createTitledBorder("Input / Edit Butir Soal pada Sesi Materi Terpilih"));
+        panelFormSoal.setBorder(BorderFactory.createTitledBorder("Input / Edit Butir Soal pada Karcis Sesi Terpilih"));
         GridBagConstraints gs = new GridBagConstraints();
-        gs.insets = new Insets(4, 6, 4, 6);
+        gs.insets = new Insets(3, 6, 3, 6);
         gs.fill = GridBagConstraints.HORIZONTAL;
 
         txtIdSoal = new JTextField();
@@ -364,33 +463,29 @@ public class GuruPanelFrame extends JFrame {
         txtOpsiD = new JTextField();
         cbKunciSoal = new JComboBox<>(new String[]{"A", "B", "C", "D"});
 
-        JButton btnTambahSoal = new JButton("Tambah Soal");
-        JButton btnUbahSoal = new JButton("Simpan Edit Soal");
+        JButton btnTambahSoal = buatTombolAksen("Tambah Soal");
+        JButton btnUbahSoal = new JButton("Simpan Edit");
         JButton btnHapusSoal = new JButton("Hapus Soal");
-        JButton btnResetSoal = new JButton("Reset Form");
+        JButton btnResetSoal = new JButton("Reset");
 
-        // Baris 0: ID Soal & Kunci Jawaban
         gs.gridy = 0;
         gs.gridx = 0; gs.weightx = 0; panelFormSoal.add(new JLabel("ID Soal:"), gs);
         gs.gridx = 1; gs.weightx = 0.45; panelFormSoal.add(txtIdSoal, gs);
-        gs.gridx = 2; gs.weightx = 0; panelFormSoal.add(new JLabel("Kunci Jawaban:"), gs);
+        gs.gridx = 2; gs.weightx = 0; panelFormSoal.add(new JLabel("Kunci:"), gs);
         gs.gridx = 3; gs.weightx = 0.45; panelFormSoal.add(cbKunciSoal, gs);
 
-        // Baris 1: Pertanyaan & Pilihan A
         gs.gridy = 1;
         gs.gridx = 0; gs.weightx = 0; panelFormSoal.add(new JLabel("Pertanyaan:"), gs);
         gs.gridx = 1; gs.weightx = 0.45; panelFormSoal.add(txtPertanyaan, gs);
         gs.gridx = 2; gs.weightx = 0; panelFormSoal.add(new JLabel("Pilihan A:"), gs);
         gs.gridx = 3; gs.weightx = 0.45; panelFormSoal.add(txtOpsiA, gs);
 
-        // Baris 2: Pilihan B & Pilihan C
         gs.gridy = 2;
         gs.gridx = 0; gs.weightx = 0; panelFormSoal.add(new JLabel("Pilihan B:"), gs);
         gs.gridx = 1; gs.weightx = 0.45; panelFormSoal.add(txtOpsiB, gs);
         gs.gridx = 2; gs.weightx = 0; panelFormSoal.add(new JLabel("Pilihan C:"), gs);
         gs.gridx = 3; gs.weightx = 0.45; panelFormSoal.add(txtOpsiC, gs);
 
-        // Baris 3: Pilihan D & Aksi Soal
         gs.gridy = 3;
         gs.gridx = 0; gs.weightx = 0; panelFormSoal.add(new JLabel("Pilihan D:"), gs);
         gs.gridx = 1; gs.weightx = 0.45; panelFormSoal.add(txtOpsiD, gs);
@@ -408,39 +503,74 @@ public class GuruPanelFrame extends JFrame {
         atasGabungan.setLayout(new BoxLayout(atasGabungan, BoxLayout.Y_AXIS));
         atasGabungan.setOpaque(false);
         atasGabungan.add(panelMateri);
-        atasGabungan.add(Box.createVerticalStrut(8));
+        atasGabungan.add(Box.createVerticalStrut(6));
         atasGabungan.add(panelFormSoal);
 
-        // 3. Panel Bawah: Sub-tab Bank Soal per Kategori
+        // 3. Panel Bawah: Sub-tab Kategori -> Karcis Sesi (Kiri) + Tabel Soal Khusus Sesi (Kanan)
         tabsKategoriSoal = new JTabbedPane();
         tabsKategoriSoal.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+
         for (String kategori : getDaftarKategoriKelompok()) {
-            DefaultTableModel model = buatModelTabel(new String[]{"ID", "Sesi / Materi", "Pertanyaan", "A", "B", "C", "D", "Kunci"});
+            JPanel listKarcis = new JPanel();
+            listKarcis.setLayout(new BoxLayout(listKarcis, BoxLayout.Y_AXIS));
+            listKarcis.setBackground(WARNA_BG);
+            listKarcis.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+
+            JPanel penahanKiri = new JPanel(new BorderLayout());
+            penahanKiri.setBackground(WARNA_BG);
+            penahanKiri.add(listKarcis, BorderLayout.NORTH);
+
+            JScrollPane scrollKarcis = new JScrollPane(penahanKiri,
+                    JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                    JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+            scrollKarcis.setBorder(BorderFactory.createTitledBorder("Daftar Karcis Sesi"));
+            scrollKarcis.getVerticalScrollBar().setUnitIncrement(14);
+
+            JPanel panelKanan = new JPanel(new BorderLayout(0, 6));
+            panelKanan.setBackground(Color.WHITE);
+            panelKanan.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+
+            JLabel lblHeaderSesi = new JLabel("Butir Soal — Belum ada sesi dipilih");
+            lblHeaderSesi.setFont(new Font("Segoe UI", Font.BOLD, 12));
+            lblHeaderSesi.setForeground(new Color(40, 68, 78));
+            lblHeaderSesi.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
+
+            DefaultTableModel model = buatModelTabel(new String[]{"ID", "No", "Pertanyaan", "A", "B", "C", "D", "Kunci"});
             JTable tabel = new JTable(model);
-            tabel.setRowHeight(23);
+            tabel.setRowHeight(24);
             tabel.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             tabel.getColumnModel().getColumn(0).setPreferredWidth(40);
-            tabel.getColumnModel().getColumn(1).setPreferredWidth(180);
-            tabel.getColumnModel().getColumn(2).setPreferredWidth(240);
+            tabel.getColumnModel().getColumn(1).setPreferredWidth(38);
+            tabel.getColumnModel().getColumn(2).setPreferredWidth(250);
 
+            panelKanan.add(lblHeaderSesi, BorderLayout.NORTH);
+            panelKanan.add(new JScrollPane(tabel), BorderLayout.CENTER);
+
+            JSplitPane splitKategori = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, scrollKarcis, panelKanan);
+            splitKategori.setDividerLocation(310);
+            splitKategori.setResizeWeight(0.28);
+
+            mapPanelKarcisSoal.put(kategori, listKarcis);
+            mapLabelSesiSoal.put(kategori, lblHeaderSesi);
             mapModelSoal.put(kategori, model);
             mapTabelSoal.put(kategori, tabel);
             mapDataSoal.put(kategori, new ArrayList<>());
+            mapSelectedMateriSoal.put(kategori, -1);
 
             tabel.getSelectionModel().addListSelectionListener(e -> {
                 if (!e.getValueIsAdjusting()) {
                     int row = tabel.getSelectedRow();
                     List<Soal> daftar = mapDataSoal.get(kategori);
                     if (row >= 0 && daftar != null && row < daftar.size()) {
-                        isiFormDariSoalTerpilih(kategori, daftar.get(row));
+                        isiFormDariSoalTerpilih(daftar.get(row));
                     }
                 }
             });
 
-            tabsKategoriSoal.addTab(kategori, new JScrollPane(tabel));
+            tabsKategoriSoal.addTab(kategori, splitKategori);
         }
 
-        // Listener sinkronisasi kategori antara dropdown atas & sub-tab bawah
+        // Listener sinkronisasi dropdown kategori <-> sub-tab kategori
         cbKategoriMateri.addActionListener(e -> {
             if (sedangSinkronMateri) return;
             sedangSinkronMateri = true;
@@ -449,7 +579,8 @@ public class GuruPanelFrame extends JFrame {
                 int idx = tabsKategoriSoal.indexOfTab(kat);
                 if (idx >= 0) tabsKategoriSoal.setSelectedIndex(idx);
             }
-            muatSesiByKategori(-1);
+            resetFormSoal();
+            isiFormPengaturanMateriDariSesiAktif();
             sedangSinkronMateri = false;
         });
 
@@ -460,23 +591,16 @@ public class GuruPanelFrame extends JFrame {
                 sedangSinkronMateri = true;
                 String kat = tabsKategoriSoal.getTitleAt(idx);
                 cbKategoriMateri.setSelectedItem(kat);
-                muatSesiByKategori(-1);
+                resetFormSoal();
+                isiFormPengaturanMateriDariSesiAktif();
                 sedangSinkronMateri = false;
             }
         });
 
-        cbSesiAktif.addActionListener(e -> {
-            if (!sedangSinkronMateri) {
-                isiFormPengaturanMateri();
-            }
-        });
-
-        // Aksi tombol Sesi Materi
         btnBuatSesi.addActionListener(e -> buatSesiMateriBaru());
         btnSimpanSesi.addActionListener(e -> simpanPengaturanSesiAktif());
         btnHapusSesi.addActionListener(e -> hapusSesiAktif());
 
-        // Aksi tombol Butir Soal
         btnTambahSoal.addActionListener(e -> simpanButirSoal(false));
         btnUbahSoal.addActionListener(e -> simpanButirSoal(true));
         btnHapusSoal.addActionListener(e -> hapusButirSoalTerpilih());
@@ -485,44 +609,111 @@ public class GuruPanelFrame extends JFrame {
         root.add(atasGabungan, BorderLayout.NORTH);
         root.add(tabsKategoriSoal, BorderLayout.CENTER);
 
-        muatSesiByKategori(-1);
-        muatSemuaTabelSoal();
+        muatTabMateriDanSoal();
         return root;
     }
 
-    private void muatSesiByKategori(int idMateriTarget) {
-        String kategori = (String) cbKategoriMateri.getSelectedItem();
-        cbSesiAktif.removeAllItems();
-        if (kategori == null) {
-            isiFormPengaturanMateri();
-            return;
-        }
-        MateriItem terpilih = null;
+    private String getKategoriAktifTab2() {
+        int idx = (tabsKategoriSoal != null) ? tabsKategoriSoal.getSelectedIndex() : -1;
+        if (idx >= 0) return tabsKategoriSoal.getTitleAt(idx);
+        return getDaftarKategoriKelompok()[0];
+    }
+
+    private MateriSoal cariMateriTerpilihTab2() {
+        String kat = getKategoriAktifTab2();
+        int idTerpilih = mapSelectedMateriSoal.getOrDefault(kat, -1);
+        if (idTerpilih < 0) return null;
         for (MateriSoal m : ambilMateriGuru()) {
-            if (kategori.equalsIgnoreCase(m.getKategori())) {
-                MateriItem item = new MateriItem(m);
-                cbSesiAktif.addItem(item);
-                if (m.getIdMateri() == idMateriTarget) {
-                    terpilih = item;
+            if (m.getIdMateri() == idTerpilih) return m;
+        }
+        return null;
+    }
+
+    private void muatTabMateriDanSoal() {
+        List<MateriSoal> semuaMateri = ambilMateriGuru();
+        for (String kategori : getDaftarKategoriKelompok()) {
+            JPanel panelKarcis = mapPanelKarcisSoal.get(kategori);
+            DefaultTableModel model = mapModelSoal.get(kategori);
+            List<Soal> daftarSimpan = mapDataSoal.get(kategori);
+            JLabel lblSesi = mapLabelSesiSoal.get(kategori);
+            if (panelKarcis == null || model == null || daftarSimpan == null || lblSesi == null) continue;
+
+            List<MateriSoal> materiKat = ambilMateriByKategori(semuaMateri, kategori);
+            int idTerpilih = mapSelectedMateriSoal.getOrDefault(kategori, -1);
+
+            MateriSoal materiAktif = null;
+            for (MateriSoal m : materiKat) {
+                if (m.getIdMateri() == idTerpilih) {
+                    materiAktif = m;
+                    break;
+                }
+            }
+            if (materiAktif == null && !materiKat.isEmpty()) {
+                materiAktif = materiKat.get(0);
+                idTerpilih = materiAktif.getIdMateri();
+            } else if (materiAktif == null) {
+                idTerpilih = -1;
+            }
+            mapSelectedMateriSoal.put(kategori, idTerpilih);
+
+            // Render ulang daftar karcis sesi di sisi kiri
+            panelKarcis.removeAll();
+            if (materiKat.isEmpty()) {
+                panelKarcis.add(buatLabelKosong("Belum ada sesi materi pada kategori ini."));
+            } else {
+                for (MateriSoal m : materiKat) {
+                    int jumlahSoal = soalDAO.ambilByIdMateri(m.getIdMateri()).size();
+                    boolean terpilih = (m.getIdMateri() == idTerpilih);
+                    panelKarcis.add(buatKarcisSesi(m, jumlahSoal, terpilih, () -> {
+                        mapSelectedMateriSoal.put(kategori, m.getIdMateri());
+                        resetFormSoal();
+                        muatTabMateriDanSoal();
+                    }));
+                    panelKarcis.add(Box.createVerticalStrut(8));
+                }
+            }
+            panelKarcis.revalidate();
+            panelKarcis.repaint();
+
+            // Muat tabel butir soal khusus sesi terpilih di sisi kanan
+            model.setRowCount(0);
+            daftarSimpan.clear();
+            if (materiAktif == null) {
+                lblSesi.setText("Butir Soal — Belum ada sesi dipilih");
+            } else {
+                String statusTeks = materiAktif.isTerkunci() ? "[TERKUNCI]" : "[TERBUKA]";
+                lblSesi.setText("Butir Soal — " + statusTeks + " " + materiAktif.getJudulMateri());
+                int no = 1;
+                for (Soal s : soalDAO.ambilByIdMateri(materiAktif.getIdMateri())) {
+                    daftarSimpan.add(s);
+                    model.addRow(new Object[]{
+                            s.getIdSoal(),
+                            no++,
+                            s.getPertanyaan(),
+                            s.getPilihanA(),
+                            s.getPilihanB(),
+                            s.getPilihanC(),
+                            s.getPilihanD(),
+                            s.getJawabanBenar()
+                    });
                 }
             }
         }
-        if (terpilih != null) {
-            cbSesiAktif.setSelectedItem(terpilih);
-        }
-        isiFormPengaturanMateri();
+        isiFormPengaturanMateriDariSesiAktif();
     }
 
-    private void isiFormPengaturanMateri() {
-        MateriItem item = (MateriItem) cbSesiAktif.getSelectedItem();
-        if (item == null) {
+    private void isiFormPengaturanMateriDariSesiAktif() {
+        MateriSoal m = cariMateriTerpilihTab2();
+        if (m == null) {
+            lblSesiAktifInfo.setText("Belum ada sesi di kategori ini — isi Judul lalu klik '+ Buat Sesi Baru'");
             txtJudulSesi.setText("");
             cbStatusKunci.setSelectedItem("TERBUKA");
             chkPakaiBatasWaktu.setSelected(false);
             spBatasWaktu.setEnabled(false);
             return;
         }
-        MateriSoal m = item.materi;
+        String status = m.isTerkunci() ? "[TERKUNCI] " : "[TERBUKA] ";
+        lblSesiAktifInfo.setText(status + m.getJudulMateri());
         txtJudulSesi.setText(m.getJudulMateri());
         cbStatusKunci.setSelectedItem(m.isTerkunci() ? "TERKUNCI" : "TERBUKA");
         if (m.getBatasWaktu() != null) {
@@ -536,10 +727,10 @@ public class GuruPanelFrame extends JFrame {
     }
 
     private void buatSesiMateriBaru() {
-        String kategori = (String) cbKategoriMateri.getSelectedItem();
+        String kategori = getKategoriAktifTab2();
         String judul = txtJudulSesi.getText().trim();
-        if (kategori == null || judul.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Isi Judul Sesi / Materi terlebih dahulu!", "Validasi", JOptionPane.WARNING_MESSAGE);
+        if (judul.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Isi Judul Sesi terlebih dahulu!", "Validasi", JOptionPane.WARNING_MESSAGE);
             return;
         }
         try {
@@ -552,17 +743,21 @@ public class GuruPanelFrame extends JFrame {
             m.setBatasWaktu(ambilTimestampSpinner());
             materiDAO.tambah(m);
 
-            sedangSinkronMateri = true;
-            muatSesiByKategori(-1);
-            if (cbSesiAktif.getItemCount() > 0) {
-                cbSesiAktif.setSelectedIndex(cbSesiAktif.getItemCount() - 1);
-                isiFormPengaturanMateri();
+            // Pilih otomatis sesi yang baru ditambahkan (ID terbesar pada kategori tersebut)
+            int idBaru = -1;
+            for (MateriSoal item : ambilMateriByKategori(ambilMateriGuru(), kategori)) {
+                if (item.getIdMateri() > idBaru) {
+                    idBaru = item.getIdMateri();
+                }
             }
-            sedangSinkronMateri = false;
+            if (idBaru > 0) {
+                mapSelectedMateriSoal.put(kategori, idBaru);
+            }
 
-            muatSemuaTabelSoal();
-            muatSemuaTabelKunciJawaban();
+            resetFormSoal();
+            muatTabMateriDanSoal();
             muatDaftarKartuRekap();
+            muatTabKunciJawaban();
             JOptionPane.showMessageDialog(this, "Sesi materi baru berhasil ditambahkan.");
         } catch (IllegalArgumentException ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Validasi Model", JOptionPane.WARNING_MESSAGE);
@@ -570,9 +765,9 @@ public class GuruPanelFrame extends JFrame {
     }
 
     private void simpanPengaturanSesiAktif() {
-        MateriItem item = (MateriItem) cbSesiAktif.getSelectedItem();
-        if (item == null) {
-            JOptionPane.showMessageDialog(this, "Pilih sesi materi terlebih dahulu (atau klik '+ Buat Sesi Baru').");
+        MateriSoal m = cariMateriTerpilihTab2();
+        if (m == null) {
+            JOptionPane.showMessageDialog(this, "Pilih karcis sesi terlebih dahulu (atau klik '+ Buat Sesi Baru').");
             return;
         }
         String judul = txtJudulSesi.getText().trim();
@@ -580,40 +775,32 @@ public class GuruPanelFrame extends JFrame {
             JOptionPane.showMessageDialog(this, "Judul sesi tidak boleh kosong!");
             return;
         }
-        int idMateri = item.materi.getIdMateri();
         String status = (String) cbStatusKunci.getSelectedItem();
         Timestamp batas = ambilTimestampSpinner();
 
-        materiDAO.ubahPengaturanMateri(idMateri, guruAktif.getId(), judul, status, batas);
-
-        sedangSinkronMateri = true;
-        muatSesiByKategori(idMateri);
-        sedangSinkronMateri = false;
-
-        muatSemuaTabelSoal();
-        muatSemuaTabelKunciJawaban();
+        materiDAO.ubahPengaturanMateri(m.getIdMateri(), guruAktif.getId(), judul, status, batas);
+        muatTabMateriDanSoal();
         muatDaftarKartuRekap();
+        muatTabKunciJawaban();
         JOptionPane.showMessageDialog(this, "Pengaturan sesi materi berhasil disimpan.");
     }
 
     private void hapusSesiAktif() {
-        MateriItem item = (MateriItem) cbSesiAktif.getSelectedItem();
-        if (item == null) {
-            JOptionPane.showMessageDialog(this, "Pilih sesi materi yang ingin dihapus.");
+        MateriSoal m = cariMateriTerpilihTab2();
+        if (m == null) {
+            JOptionPane.showMessageDialog(this, "Pilih karcis sesi yang ingin dihapus terlebih dahulu.");
             return;
         }
         int konfirmasi = JOptionPane.showConfirmDialog(this,
-                "Hapus sesi materi '" + item.materi.getJudulMateri() + "' beserta seluruh soalnya?",
+                "Hapus sesi materi '" + m.getJudulMateri() + "' beserta seluruh soalnya?",
                 "Konfirmasi Hapus", JOptionPane.YES_NO_OPTION);
         if (konfirmasi == JOptionPane.YES_OPTION) {
-            materiDAO.hapusMateri(item.materi.getIdMateri(), guruAktif.getId());
-            sedangSinkronMateri = true;
-            muatSesiByKategori(-1);
-            sedangSinkronMateri = false;
+            materiDAO.hapusMateri(m.getIdMateri(), guruAktif.getId());
+            mapSelectedMateriSoal.put(getKategoriAktifTab2(), -1);
             resetFormSoal();
-            muatSemuaTabelSoal();
-            muatSemuaTabelKunciJawaban();
+            muatTabMateriDanSoal();
             muatDaftarKartuRekap();
+            muatTabKunciJawaban();
         }
     }
 
@@ -625,41 +812,7 @@ public class GuruPanelFrame extends JFrame {
         return new Timestamp(nilai.getTime());
     }
 
-    private void muatSemuaTabelSoal() {
-        List<MateriSoal> semuaMateri = ambilMateriGuru();
-        for (String kategori : getDaftarKategoriKelompok()) {
-            DefaultTableModel model = mapModelSoal.get(kategori);
-            List<Soal> daftarSimpan = mapDataSoal.get(kategori);
-            if (model == null || daftarSimpan == null) continue;
-
-            model.setRowCount(0);
-            daftarSimpan.clear();
-
-            for (MateriSoal m : semuaMateri) {
-                if (!kategori.equalsIgnoreCase(m.getKategori())) continue;
-                for (Soal s : soalDAO.ambilByIdMateri(m.getIdMateri())) {
-                    daftarSimpan.add(s);
-                    model.addRow(new Object[]{
-                            s.getIdSoal(),
-                            m.getJudulMateri(),
-                            s.getPertanyaan(),
-                            s.getPilihanA(),
-                            s.getPilihanB(),
-                            s.getPilihanC(),
-                            s.getPilihanD(),
-                            s.getJawabanBenar()
-                    });
-                }
-            }
-        }
-    }
-
-    private void isiFormDariSoalTerpilih(String kategori, Soal s) {
-        sedangSinkronMateri = true;
-        cbKategoriMateri.setSelectedItem(kategori);
-        muatSesiByKategori(s.getIdMateri());
-        sedangSinkronMateri = false;
-
+    private void isiFormDariSoalTerpilih(Soal s) {
         txtIdSoal.setText(String.valueOf(s.getIdSoal()));
         txtPertanyaan.setText(s.getPertanyaan());
         txtOpsiA.setText(s.getPilihanA());
@@ -680,13 +833,13 @@ public class GuruPanelFrame extends JFrame {
     }
 
     private void simpanButirSoal(boolean modeEdit) {
-        MateriItem item = (MateriItem) cbSesiAktif.getSelectedItem();
-        if (item == null) {
-            JOptionPane.showMessageDialog(this, "Buat atau pilih Sesi Materi Aktif terlebih dahulu!");
+        MateriSoal materiAktif = cariMateriTerpilihTab2();
+        if (materiAktif == null) {
+            JOptionPane.showMessageDialog(this, "Buat atau pilih Karcis Sesi terlebih dahulu!");
             return;
         }
         if (modeEdit && txtIdSoal.getText().trim().isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Pilih baris soal di tabel bawah terlebih dahulu untuk diedit.");
+            JOptionPane.showMessageDialog(this, "Pilih baris soal pada tabel kanan terlebih dahulu untuk diedit.");
             return;
         }
 
@@ -715,9 +868,9 @@ public class GuruPanelFrame extends JFrame {
                 s.setIdSoal(Integer.parseInt(txtIdSoal.getText().trim()));
             }
             s.setIdGuru(guruAktif.getId());
-            s.setIdMateri(item.materi.getIdMateri());
+            s.setIdMateri(materiAktif.getIdMateri());
             s.setKelompok(guruAktif.getKelompok());
-            s.setKategori(item.materi.getKategori());
+            s.setKategori(materiAktif.getKategori());
             s.setPertanyaan(tanya);
             s.setPilihanA(a);
             s.setPilihanB(b);
@@ -731,13 +884,13 @@ public class GuruPanelFrame extends JFrame {
                 JOptionPane.showMessageDialog(this, "Butir soal berhasil diperbarui.");
             } else {
                 soalDAO.tambah(s);
-                JOptionPane.showMessageDialog(this, "Butir soal baru berhasil ditambahkan.");
+                JOptionPane.showMessageDialog(this, "Butir soal baru berhasil ditambahkan ke sesi terpilih.");
             }
 
             resetFormSoal();
-            muatSemuaTabelSoal();
-            muatSemuaTabelKunciJawaban();
+            muatTabMateriDanSoal();
             muatDaftarKartuRekap();
+            muatTabKunciJawaban();
         } catch (IllegalArgumentException ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Validasi Model", JOptionPane.ERROR_MESSAGE);
         }
@@ -746,7 +899,7 @@ public class GuruPanelFrame extends JFrame {
     private void hapusButirSoalTerpilih() {
         String idTeks = txtIdSoal.getText().trim();
         if (idTeks.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Pilih baris soal di tabel terlebih dahulu.");
+            JOptionPane.showMessageDialog(this, "Pilih baris soal pada tabel kanan terlebih dahulu.");
             return;
         }
         int konfirmasi = JOptionPane.showConfirmDialog(this,
@@ -754,13 +907,14 @@ public class GuruPanelFrame extends JFrame {
         if (konfirmasi == JOptionPane.YES_OPTION) {
             soalDAO.hapus(Integer.parseInt(idTeks), guruAktif.getId());
             resetFormSoal();
-            muatSemuaTabelSoal();
-            muatSemuaTabelKunciJawaban();
+            muatTabMateriDanSoal();
             muatDaftarKartuRekap();
+            muatTabKunciJawaban();
         }
     }
 
     private void resetFormSoal() {
+        if (txtIdSoal == null) return;
         txtIdSoal.setText("");
         txtPertanyaan.setText("");
         txtOpsiA.setText("");
@@ -773,7 +927,7 @@ public class GuruPanelFrame extends JFrame {
         }
     }
 
-    // ==================== TAB 3: REKAP HASIL BELAJAR (PER ANAK) ====================
+    // ==================== TAB 3: REKAP HASIL BELAJAR (KARTU SISWA + KARCIS NILAI PER SESI) ====================
     private JPanel buatPanelRekap() {
         JPanel panel = new JPanel(new BorderLayout(10, 10));
         panel.setBackground(WARNA_BG);
@@ -783,7 +937,7 @@ public class GuruPanelFrame extends JFrame {
         JPanel toolbar = new JPanel(new BorderLayout(8, 0));
         toolbar.setBackground(Color.WHITE);
         toolbar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(210, 218, 224)),
+                BorderFactory.createLineBorder(WARNA_GARIS),
                 BorderFactory.createEmptyBorder(8, 10, 8, 10)
         ));
 
@@ -825,10 +979,10 @@ public class GuruPanelFrame extends JFrame {
         scrollKartu.setBorder(BorderFactory.createTitledBorder("Daftar Siswa (Klik Kartu untuk Lihat Rapor)"));
         scrollKartu.getVerticalScrollBar().setUnitIncrement(14);
 
-        // Kanan: Detail Rapor per Kategori & Materi
+        // Kanan: Header Siswa + Sub-tab Kategori berisi Karcis Nilai per Sesi
         JPanel panelKanan = new JPanel(new BorderLayout(8, 8));
         panelKanan.setBackground(Color.WHITE);
-        panelKanan.setBorder(BorderFactory.createTitledBorder("Rapor Perkembangan Belajar Siswa"));
+        panelKanan.setBorder(BorderFactory.createTitledBorder("Rapor Nilai per Kategori & Karcis Sesi"));
 
         JPanel headerRapor = new JPanel(new BorderLayout(8, 8));
         headerRapor.setBackground(new Color(238, 245, 247));
@@ -849,20 +1003,60 @@ public class GuruPanelFrame extends JFrame {
         headerRapor.add(lblInfoSiswaRekap, BorderLayout.WEST);
         headerRapor.add(panelReset, BorderLayout.EAST);
 
-        modelRaporSiswa = buatModelTabel(new String[]{"Kategori", "Kotak Materi", "Dikerjakan", "Benar", "Bintang", "Status"});
-        JTable tabelRapor = new JTable(modelRaporSiswa);
-        tabelRapor.setRowHeight(25);
-        tabelRapor.getColumnModel().getColumn(0).setPreferredWidth(140);
-        tabelRapor.getColumnModel().getColumn(1).setPreferredWidth(230);
+        tabsRekapKategori = new JTabbedPane();
+        tabsRekapKategori.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+
+        for (String kategori : getDaftarKategoriKelompok()) {
+            JPanel listKarcisRekap = new JPanel();
+            listKarcisRekap.setLayout(new BoxLayout(listKarcisRekap, BoxLayout.Y_AXIS));
+            listKarcisRekap.setBackground(WARNA_BG);
+            listKarcisRekap.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+
+            JPanel penahanAtas = new JPanel(new BorderLayout());
+            penahanAtas.setBackground(WARNA_BG);
+            penahanAtas.add(listKarcisRekap, BorderLayout.NORTH);
+
+            JScrollPane scrollRekap = new JScrollPane(penahanAtas,
+                    JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                    JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+            scrollRekap.setBorder(BorderFactory.createEmptyBorder());
+            scrollRekap.getVerticalScrollBar().setUnitIncrement(14);
+
+            mapPanelKarcisRekap.put(kategori, listKarcisRekap);
+            tabsRekapKategori.addTab(kategori, scrollRekap);
+        }
+
+        // Sinkronkan sub-tab kategori rekap dengan dropdown reset kategori
+        tabsRekapKategori.addChangeListener(e -> {
+            if (sedangSinkronRekap) return;
+            int idx = tabsRekapKategori.getSelectedIndex();
+            if (idx >= 0) {
+                sedangSinkronRekap = true;
+                cbKategoriReset.setSelectedItem(tabsRekapKategori.getTitleAt(idx));
+                sedangSinkronRekap = false;
+            }
+        });
+
+        cbKategoriReset.addActionListener(e -> {
+            if (sedangSinkronRekap) return;
+            String kat = (String) cbKategoriReset.getSelectedItem();
+            if (kat != null) {
+                int idx = tabsRekapKategori.indexOfTab(kat);
+                if (idx >= 0) {
+                    sedangSinkronRekap = true;
+                    tabsRekapKategori.setSelectedIndex(idx);
+                    sedangSinkronRekap = false;
+                }
+            }
+        });
 
         panelKanan.add(headerRapor, BorderLayout.NORTH);
-        panelKanan.add(new JScrollPane(tabelRapor), BorderLayout.CENTER);
+        panelKanan.add(tabsRekapKategori, BorderLayout.CENTER);
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, scrollKartu, panelKanan);
-        split.setDividerLocation(310);
-        split.setResizeWeight(0.28);
+        split.setDividerLocation(290);
+        split.setResizeWeight(0.26);
 
-        // Listeners
         btnCari.addActionListener(e -> muatDaftarKartuRekap());
         btnTampilSemua.addActionListener(e -> {
             txtCariSiswa.setText("");
@@ -906,10 +1100,7 @@ public class GuruPanelFrame extends JFrame {
         }
 
         if (tersaring.isEmpty()) {
-            JLabel lblKosong = new JLabel("Tidak ada siswa yang cocok.");
-            lblKosong.setFont(new Font("Segoe UI", Font.ITALIC, 12));
-            lblKosong.setForeground(Color.GRAY);
-            panelDaftarKartuSiswa.add(lblKosong);
+            panelDaftarKartuSiswa.add(buatLabelKosong("Tidak ada siswa yang cocok."));
             idSiswaTerpilihRekap = -1;
         } else {
             for (Siswa s : tersaring) {
@@ -934,7 +1125,8 @@ public class GuruPanelFrame extends JFrame {
         kartu.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         kartu.setBackground(terpilih ? new Color(224, 240, 245) : Color.WHITE);
         kartu.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(terpilih ? WARNA_HEADER : new Color(205, 212, 218), terpilih ? 2 : 1),
+                BorderFactory.createMatteBorder(terpilih ? 2 : 1, 5, terpilih ? 2 : 1, terpilih ? 2 : 1,
+                        terpilih ? WARNA_HEADER : WARNA_GARIS),
                 BorderFactory.createEmptyBorder(8, 10, 8, 10)
         ));
 
@@ -960,27 +1152,164 @@ public class GuruPanelFrame extends JFrame {
     }
 
     private void tampilkanDetailRaporSiswa(Siswa siswa) {
-        if (modelRaporSiswa == null) return;
-        modelRaporSiswa.setRowCount(0);
+        if (mapPanelKarcisRekap.isEmpty()) return;
 
         if (siswa == null) {
             lblInfoSiswaRekap.setText("Pilih salah satu kartu siswa di sebelah kiri.");
+            for (JPanel panelKat : mapPanelKarcisRekap.values()) {
+                panelKat.removeAll();
+                panelKat.add(buatLabelKosong("Belum ada siswa terpilih."));
+                panelKat.revalidate();
+                panelKat.repaint();
+            }
             return;
         }
 
         lblInfoSiswaRekap.setText(siswa.getNama() + " (" + siswa.getKelompok() + ", "
                 + siswa.getUsia() + " thn) — Total Bintang: " + siswa.getTotalBintang());
 
-        for (RingkasanMateriBaris baris : hitungRingkasanRaporSiswa(siswa)) {
-            modelRaporSiswa.addRow(new Object[]{
-                    baris.kategori,
-                    baris.judulMateri,
-                    baris.dikerjakan + " / " + baris.totalSoal,
-                    baris.benar,
-                    baris.bintang,
-                    baris.status
-            });
+        List<MateriSoal> semuaMateri = ambilMateriGuru();
+        List<RekapBelajar> riwayatSiswa = rekapDAO.ambilRekapBySiswa(guruAktif.getKelompok(), siswa.getId());
+
+        for (String kategori : getDaftarKategoriKelompok()) {
+            JPanel panelKat = mapPanelKarcisRekap.get(kategori);
+            if (panelKat == null) continue;
+            panelKat.removeAll();
+
+            List<MateriSoal> materiKat = ambilMateriByKategori(semuaMateri, kategori);
+            if (materiKat.isEmpty()) {
+                panelKat.add(buatLabelKosong("Belum ada sesi materi pada kategori " + kategori + "."));
+            } else {
+                for (MateriSoal m : materiKat) {
+                    RingkasanMateriBaris baris = hitungRingkasanSatuMateri(m, riwayatSiswa);
+                    panelKat.add(buatKarcisNilaiSesi(m, baris));
+                    panelKat.add(Box.createVerticalStrut(10));
+                }
+            }
+            panelKat.revalidate();
+            panelKat.repaint();
         }
+    }
+
+    /**
+     * Karcis nilai per sesi di Tab 3 — konsisten dengan gaya karcis sesi pada Tab 2 dan Tab 4.
+     */
+    private JPanel buatKarcisNilaiSesi(MateriSoal m, RingkasanMateriBaris baris) {
+        Color aksen;
+        Color badgeBg;
+        if ("Selesai".equals(baris.status)) {
+            aksen = new Color(35, 110, 175);
+            badgeBg = new Color(230, 242, 252);
+        } else if ("Sebagian".equals(baris.status)) {
+            aksen = new Color(185, 118, 25);
+            badgeBg = new Color(253, 244, 224);
+        } else if ("Belum Dikerjakan".equals(baris.status)) {
+            aksen = new Color(115, 126, 136);
+            badgeBg = new Color(238, 241, 244);
+        } else {
+            aksen = new Color(145, 152, 160);
+            badgeBg = new Color(242, 244, 246);
+        }
+
+        JPanel karcis = new JPanel(new BorderLayout(0, 8));
+        karcis.setBackground(Color.WHITE);
+        karcis.setAlignmentX(Component.LEFT_ALIGNMENT);
+        karcis.setMaximumSize(new Dimension(Integer.MAX_VALUE, 118));
+        karcis.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 5, 1, 1, aksen),
+                BorderFactory.createEmptyBorder(10, 12, 10, 12)
+        ));
+
+        // Baris atas: Judul sesi & badge status
+        JPanel atas = new JPanel(new BorderLayout(8, 0));
+        atas.setOpaque(false);
+
+        JLabel lblJudul = new JLabel("<html><b>" + escapeHtml(m.getJudulMateri()) + "</b></html>");
+        lblJudul.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        lblJudul.setForeground(new Color(32, 44, 54));
+
+        JLabel lblStatus = new JLabel(" " + baris.status.toUpperCase() + " ");
+        lblStatus.setFont(new Font("Segoe UI", Font.BOLD, 11));
+        lblStatus.setForeground(aksen);
+        lblStatus.setBackground(badgeBg);
+        lblStatus.setOpaque(true);
+        lblStatus.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(aksen, 1),
+                BorderFactory.createEmptyBorder(2, 6, 2, 6)
+        ));
+
+        atas.add(lblJudul, BorderLayout.CENTER);
+        atas.add(lblStatus, BorderLayout.EAST);
+
+        // Baris bawah: 4 kotak metrik nilai sesi
+        JPanel kotakNilai = new JPanel(new GridLayout(1, 4, 8, 0));
+        kotakNilai.setOpaque(false);
+
+        String infoWaktu = (m.getBatasWaktu() != null)
+                ? fmtWaktu.format(m.getBatasWaktu())
+                : "Tanpa batas";
+
+        kotakNilai.add(buatKotakMetrik("Soal Dikerjakan", baris.dikerjakan + " / " + baris.totalSoal));
+        kotakNilai.add(buatKotakMetrik("Jawaban Benar", baris.benar + " soal"));
+        kotakNilai.add(buatKotakMetrik("Perolehan Bintang", "+" + baris.bintang + " Bintang"));
+        kotakNilai.add(buatKotakMetrik("Batas Waktu", infoWaktu));
+
+        karcis.add(atas, BorderLayout.NORTH);
+        karcis.add(kotakNilai, BorderLayout.CENTER);
+        return karcis;
+    }
+
+    private JPanel buatKotakMetrik(String label, String nilai) {
+        JPanel box = new JPanel(new BorderLayout(0, 2));
+        box.setBackground(new Color(248, 250, 252));
+        box.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(224, 230, 236), 1),
+                BorderFactory.createEmptyBorder(6, 8, 6, 8)
+        ));
+
+        JLabel lblAtas = new JLabel(label);
+        lblAtas.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+        lblAtas.setForeground(new Color(105, 118, 128));
+
+        JLabel lblNilai = new JLabel(nilai);
+        lblNilai.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        lblNilai.setForeground(new Color(35, 52, 64));
+
+        box.add(lblAtas, BorderLayout.NORTH);
+        box.add(lblNilai, BorderLayout.SOUTH);
+        return box;
+    }
+
+    private RingkasanMateriBaris hitungRingkasanSatuMateri(MateriSoal m, List<RekapBelajar> riwayatSiswa) {
+        int totalSoal = soalDAO.ambilByIdMateri(m.getIdMateri()).size();
+        int dikerjakan = 0;
+        int benar = 0;
+        int bintang = 0;
+
+        for (RekapBelajar r : riwayatSiswa) {
+            boolean cocokMateri = (r.getIdMateri() == m.getIdMateri())
+                    || (r.getIdMateri() == 0 && m.getJudulMateri().equalsIgnoreCase(r.getJudulMateri()));
+            if (cocokMateri) {
+                dikerjakan++;
+                if (r.getSkorDidapat() > 0) {
+                    benar++;
+                    bintang += r.getSkorDidapat();
+                }
+            }
+        }
+
+        String status;
+        if (totalSoal == 0) {
+            status = "Belum Ada Soal";
+        } else if (dikerjakan == 0) {
+            status = "Belum Dikerjakan";
+        } else if (dikerjakan >= totalSoal) {
+            status = "Selesai";
+        } else {
+            status = "Sebagian";
+        }
+
+        return new RingkasanMateriBaris(m.getKategori(), m.getJudulMateri(), totalSoal, dikerjakan, benar, bintang, status);
     }
 
     private List<RingkasanMateriBaris> hitungRingkasanRaporSiswa(Siswa siswa) {
@@ -989,37 +1318,8 @@ public class GuruPanelFrame extends JFrame {
         List<RekapBelajar> riwayatSiswa = rekapDAO.ambilRekapBySiswa(guruAktif.getKelompok(), siswa.getId());
 
         for (String kategori : getDaftarKategoriKelompok()) {
-            for (MateriSoal m : semuaMateri) {
-                if (!kategori.equalsIgnoreCase(m.getKategori())) continue;
-                int totalSoal = soalDAO.ambilByIdMateri(m.getIdMateri()).size();
-                int dikerjakan = 0;
-                int benar = 0;
-                int bintang = 0;
-
-                for (RekapBelajar r : riwayatSiswa) {
-                    boolean cocokMateri = (r.getIdMateri() == m.getIdMateri())
-                            || (r.getIdMateri() == 0 && m.getJudulMateri().equalsIgnoreCase(r.getJudulMateri()));
-                    if (cocokMateri) {
-                        dikerjakan++;
-                        if (r.getSkorDidapat() > 0) {
-                            benar++;
-                            bintang += r.getSkorDidapat();
-                        }
-                    }
-                }
-
-                String status;
-                if (totalSoal == 0) {
-                    status = "Belum Ada Soal";
-                } else if (dikerjakan == 0) {
-                    status = "Belum Dikerjakan";
-                } else if (dikerjakan >= totalSoal) {
-                    status = "Selesai";
-                } else {
-                    status = "Sebagian";
-                }
-
-                hasil.add(new RingkasanMateriBaris(kategori, m.getJudulMateri(), totalSoal, dikerjakan, benar, bintang, status));
+            for (MateriSoal m : ambilMateriByKategori(semuaMateri, kategori)) {
+                hasil.add(hitungRingkasanSatuMateri(m, riwayatSiswa));
             }
         }
         return hasil;
@@ -1148,7 +1448,7 @@ public class GuruPanelFrame extends JFrame {
         }
     }
 
-    // ==================== TAB 4: REKAP KUNCI JAWABAN (TERKELOMPOK) ====================
+    // ==================== TAB 4: REKAP KUNCI JAWABAN (KARCIS SESI + TABEL KHUSUS SESI) ====================
     private JPanel buatPanelKunciJawaban() {
         JPanel panel = new JPanel(new BorderLayout(10, 10));
         panel.setBackground(WARNA_BG);
@@ -1158,35 +1458,110 @@ public class GuruPanelFrame extends JFrame {
         tabsKunci.setFont(new Font("Segoe UI", Font.PLAIN, 12));
 
         for (String kategori : getDaftarKategoriKelompok()) {
-            DefaultTableModel model = buatModelTabel(new String[]{"Sesi / Kotak Materi", "No", "Pertanyaan", "Kunci Jawaban Resmi"});
-            JTable tabel = new JTable(model);
-            tabel.setRowHeight(24);
-            tabel.getColumnModel().getColumn(0).setPreferredWidth(220);
-            tabel.getColumnModel().getColumn(1).setPreferredWidth(45);
-            tabel.getColumnModel().getColumn(2).setPreferredWidth(360);
-            tabel.getColumnModel().getColumn(3).setPreferredWidth(180);
+            JPanel listKarcis = new JPanel();
+            listKarcis.setLayout(new BoxLayout(listKarcis, BoxLayout.Y_AXIS));
+            listKarcis.setBackground(WARNA_BG);
+            listKarcis.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
+            JPanel penahanKiri = new JPanel(new BorderLayout());
+            penahanKiri.setBackground(WARNA_BG);
+            penahanKiri.add(listKarcis, BorderLayout.NORTH);
+
+            JScrollPane scrollKarcis = new JScrollPane(penahanKiri,
+                    JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                    JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+            scrollKarcis.setBorder(BorderFactory.createTitledBorder("Daftar Karcis Sesi"));
+            scrollKarcis.getVerticalScrollBar().setUnitIncrement(14);
+
+            JPanel panelKanan = new JPanel(new BorderLayout(0, 6));
+            panelKanan.setBackground(Color.WHITE);
+            panelKanan.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+
+            JLabel lblSesiKunci = new JLabel("Kunci Jawaban — Belum ada sesi dipilih");
+            lblSesiKunci.setFont(new Font("Segoe UI", Font.BOLD, 13));
+            lblSesiKunci.setForeground(new Color(40, 68, 78));
+            lblSesiKunci.setBorder(BorderFactory.createEmptyBorder(2, 4, 4, 4));
+
+            DefaultTableModel model = buatModelTabel(new String[]{"No", "Pertanyaan", "Kunci Jawaban Resmi"});
+            JTable tabel = new JTable(model);
+            tabel.setRowHeight(25);
+            tabel.getColumnModel().getColumn(0).setPreferredWidth(45);
+            tabel.getColumnModel().getColumn(1).setPreferredWidth(460);
+            tabel.getColumnModel().getColumn(2).setPreferredWidth(210);
+
+            panelKanan.add(lblSesiKunci, BorderLayout.NORTH);
+            panelKanan.add(new JScrollPane(tabel), BorderLayout.CENTER);
+
+            JSplitPane splitKunci = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, scrollKarcis, panelKanan);
+            splitKunci.setDividerLocation(310);
+            splitKunci.setResizeWeight(0.28);
+
+            mapPanelKarcisKunci.put(kategori, listKarcis);
+            mapLabelSesiKunci.put(kategori, lblSesiKunci);
             mapModelKunci.put(kategori, model);
-            tabsKunci.addTab(kategori, new JScrollPane(tabel));
+            mapSelectedMateriKunci.put(kategori, -1);
+
+            tabsKunci.addTab(kategori, splitKunci);
         }
 
-        muatSemuaTabelKunciJawaban();
+        muatTabKunciJawaban();
         panel.add(tabsKunci, BorderLayout.CENTER);
         return panel;
     }
 
-    private void muatSemuaTabelKunciJawaban() {
+    private void muatTabKunciJawaban() {
         List<MateriSoal> semuaMateri = ambilMateriGuru();
         for (String kategori : getDaftarKategoriKelompok()) {
+            JPanel panelKarcis = mapPanelKarcisKunci.get(kategori);
+            JLabel lblSesi = mapLabelSesiKunci.get(kategori);
             DefaultTableModel model = mapModelKunci.get(kategori);
-            if (model == null) continue;
-            model.setRowCount(0);
+            if (panelKarcis == null || lblSesi == null || model == null) continue;
 
-            for (MateriSoal m : semuaMateri) {
-                if (!kategori.equalsIgnoreCase(m.getKategori())) continue;
+            List<MateriSoal> materiKat = ambilMateriByKategori(semuaMateri, kategori);
+            int idTerpilih = mapSelectedMateriKunci.getOrDefault(kategori, -1);
+
+            MateriSoal materiAktif = null;
+            for (MateriSoal m : materiKat) {
+                if (m.getIdMateri() == idTerpilih) {
+                    materiAktif = m;
+                    break;
+                }
+            }
+            if (materiAktif == null && !materiKat.isEmpty()) {
+                materiAktif = materiKat.get(0);
+                idTerpilih = materiAktif.getIdMateri();
+            } else if (materiAktif == null) {
+                idTerpilih = -1;
+            }
+            mapSelectedMateriKunci.put(kategori, idTerpilih);
+
+            // Render ulang karcis sesi di sisi kiri
+            panelKarcis.removeAll();
+            if (materiKat.isEmpty()) {
+                panelKarcis.add(buatLabelKosong("Belum ada sesi materi pada kategori ini."));
+            } else {
+                for (MateriSoal m : materiKat) {
+                    int jumlahSoal = soalDAO.ambilByIdMateri(m.getIdMateri()).size();
+                    boolean terpilih = (m.getIdMateri() == idTerpilih);
+                    panelKarcis.add(buatKarcisSesi(m, jumlahSoal, terpilih, () -> {
+                        mapSelectedMateriKunci.put(kategori, m.getIdMateri());
+                        muatTabKunciJawaban();
+                    }));
+                    panelKarcis.add(Box.createVerticalStrut(8));
+                }
+            }
+            panelKarcis.revalidate();
+            panelKarcis.repaint();
+
+            // Muat tabel kunci jawaban khusus sesi terpilih di sisi kanan
+            model.setRowCount(0);
+            if (materiAktif == null) {
+                lblSesi.setText("Kunci Jawaban — Belum ada sesi dipilih");
+            } else {
+                lblSesi.setText("Kunci Jawaban — " + materiAktif.getJudulMateri());
                 int nomor = 1;
-                for (Soal s : soalDAO.ambilByIdMateri(m.getIdMateri())) {
-                    model.addRow(new Object[]{m.getJudulMateri(), nomor++, s.getPertanyaan(), s.getJawabanBenar()});
+                for (Soal s : soalDAO.ambilByIdMateri(materiAktif.getIdMateri())) {
+                    model.addRow(new Object[]{nomor++, s.getPertanyaan(), s.getJawabanBenar()});
                 }
             }
         }
@@ -1209,10 +1584,7 @@ public class GuruPanelFrame extends JFrame {
         JTextField txtNama = new JTextField(guruAktif.getNama(), 18);
         JTextField txtUser = new JTextField(guruAktif.getUsername(), 18);
         JPasswordField txtPass = new JPasswordField(guruAktif.getPassword(), 18);
-        JButton btnUpdate = new JButton("Simpan Perubahan Profil");
-        btnUpdate.setBackground(WARNA_HEADER);
-        btnUpdate.setForeground(Color.WHITE);
-        btnUpdate.setFocusPainted(false);
+        JButton btnUpdate = buatTombolAksen("Simpan Perubahan Profil");
 
         g1.gridy = 0; g1.gridx = 0; g1.weightx = 0; pEdit.add(new JLabel("Nama Wali Kelas:"), g1);
         g1.gridx = 1; g1.weightx = 1; pEdit.add(txtNama, g1);
@@ -1249,7 +1621,7 @@ public class GuruPanelFrame extends JFrame {
         JTextField txtUserB = new JTextField(18);
         JPasswordField txtPassB = new JPasswordField(18);
         JComboBox<String> cbKelompokB = new JComboBox<>(new String[]{"PAUD", "TK A", "TK B"});
-        JButton btnTambahB = new JButton("Daftarkan Wali Kelas Baru");
+        JButton btnTambahB = buatTombolAksen("Daftarkan Wali Kelas Baru");
         JLabel lblInfoMulti = new JLabel("<html><small>Catatan: Menambah wali kelas baru pada kelompok yang sama "
                 + "(misal 'Bu Rina (TK A 2)') otomatis memisahkan kelas, daftar siswa, materi, dan rekapnya.</small></html>");
         lblInfoMulti.setForeground(new Color(95, 110, 120));
@@ -1288,21 +1660,6 @@ public class GuruPanelFrame extends JFrame {
     }
 
     // ==================== HELPER INTERNAL ====================
-    private class MateriItem {
-        final MateriSoal materi;
-
-        MateriItem(MateriSoal materi) {
-            this.materi = materi;
-        }
-
-        @Override
-        public String toString() {
-            String status = materi.isTerkunci() ? "[TERKUNCI] " : "[TERBUKA] ";
-            String batas = (materi.getBatasWaktu() != null) ? " (" + fmtWaktu.format(materi.getBatasWaktu()) + ")" : "";
-            return status + materi.getJudulMateri() + batas;
-        }
-    }
-
     private static class RingkasanMateriBaris {
         final String kategori;
         final String judulMateri;
